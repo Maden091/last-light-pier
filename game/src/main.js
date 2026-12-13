@@ -1,0 +1,497 @@
+// Last Light Pier — game flow. One state object, a small phase machine
+// (aim -> charge -> cast -> wait -> bite -> reel -> catch), and the day
+// loop around it: fish until the light goes, sell the creel, upgrade,
+// come back tomorrow. Rendering lives in render.js; this file owns time,
+// input and rules.
+
+import { makeRng, seedFromQuery } from './random.js';
+import { SPECIES, UPGRADES, rollCatch, zoneAt } from './species.js';
+import { sfx, unlockAudio, setMuted, isMuted } from './audio.js';
+import { draw, buttonRects, W, H } from './render.js';
+import { applyShot } from './shots.js';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+
+const rng = makeRng(seedFromQuery());
+const decor = makeRng(1234567);
+
+function freshState() {
+  return {
+    screen: 'title',          // title | play | dayend
+    phase: 'aim',             // aim | charge | cast | wait | bite | reel | catch | toast
+    frozen: false,            // screenshot states pin the phase machine
+    t: 0,
+    day: 1,
+    coins: 20,
+    totalEarned: 0,
+    totalCaught: 0,
+    upgrades: { rod: 0, line: 0, bait: 0, lantern: 0 },
+    creel: [],                // today's catches, sold at day end
+    log: {},                  // speciesId -> { count, bestKg }
+    legend: false,
+    aimX: 850,
+    charge: 0,
+    bobber: null,             // { x, y, vx, vy, landed }
+    castFrom: { x: 318, y: 300 },
+    waitUntil: 0,
+    nibbleAt: 0,
+    biteAt: 0,
+    biteEnds: 0,
+    pending: null,            // rolled catch waiting on the hook
+    reel: null,               // { progress, tension, mode, modeUntil, fishX, fishY }
+    lastCatch: null,
+    toast: null,              // { title, sub, until }
+    overlay: null,            // null | 'log' | 'shop'
+    message: 'Hold to charge your cast. Release in the green.',
+    particles: [],
+    ripples: [],
+    shadows: [],              // ambient fish silhouettes under the surface
+    soldToday: null,          // day-end summary rows
+    keys: {},
+    pointer: { x: 850, y: 400, down: false },
+  };
+}
+
+const state = freshState();
+
+export function castsPerDay(s) { return 8 + s.upgrades.lantern * 2; }
+export function castsLeft(s) { return castsPerDay(s) - s.castsUsed; }
+export function clockLabel(s) {
+  const mins = 16 * 60 + Math.round((s.castsUsed / castsPerDay(s)) * 240);
+  return `${String((mins / 60) | 0).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+}
+export function duskAmount(s) { return Math.min(1, s.castsUsed / castsPerDay(s)); }
+state.castsUsed = 0;
+
+function announce(text) { statusEl.textContent = text; }
+
+function spawnShadows() {
+  state.shadows = Array.from({ length: 9 }, () => ({
+    x: 480 + decor() * 760,
+    y: 520 + decor() * 220,
+    dir: decor() < 0.5 ? -1 : 1,
+    speed: 14 + decor() * 26,
+    size: 0.5 + decor() * 0.9,
+    phase: decor() * Math.PI * 2,
+  }));
+}
+spawnShadows();
+
+function splash(x, y, n = 14, color = '#cfe8ee') {
+  for (let i = 0; i < n; i++) {
+    state.particles.push({
+      x, y,
+      vx: (decor() - 0.5) * 190,
+      vy: -60 - decor() * 190,
+      life: 0.45 + decor() * 0.4,
+      maxLife: 0.85,
+      r: 1.6 + decor() * 2.6,
+      color,
+    });
+  }
+  state.ripples.push({ x, y: y + 4, r: 6, maxR: 46 + decor() * 30, alpha: 0.55 });
+}
+
+function toast(title, sub, seconds = 1.6) {
+  state.toast = { title, sub, until: state.t + seconds };
+  state.phase = 'toast';
+  announce(`${title} ${sub || ''}`);
+}
+
+function startDay() {
+  state.screen = 'play';
+  state.phase = 'aim';
+  state.castsUsed = 0;
+  state.creel = [];
+  state.soldToday = null;
+  state.overlay = null;
+  state.bobber = null;
+  state.pending = null;
+  state.reel = null;
+  state.message = state.day === 1
+    ? 'Hold to charge your cast. Release in the green.'
+    : `Day ${state.day}. The light is good. Cast when ready.`;
+  announce(`Day ${state.day}. ${castsPerDay(state)} casts before dark.`);
+}
+
+function endDay() {
+  const rows = state.creel.map((c) => ({ name: c.species.name, kg: c.kg, coins: c.coins, rarity: c.species.rarity }));
+  const total = rows.reduce((sum, r) => sum + r.coins, 0);
+  state.coins += total;
+  state.totalEarned += total;
+  state.soldToday = { rows, total };
+  state.screen = 'dayend';
+  state.phase = 'aim';
+  state.bobber = null;
+  sfx.dayEnd();
+  if (total > 0) setTimeout(() => sfx.coin(), 350);
+  checkLegend();
+  saveBest(total);
+  announce(`Day ${state.day} done. Sold the creel for ${total} coins.`);
+}
+
+function checkLegend() {
+  const moon = state.log.moonfish && state.log.moonfish.count > 0;
+  if (!state.legend && (state.totalEarned >= 600 || moon)) {
+    state.legend = true;
+    state.message = 'Pier legend. The harbourmaster owes you a drink.';
+  }
+}
+
+function saveBest(dayTotal) {
+  try {
+    const best = Number(localStorage.getItem('last-light-pier-best') || 0);
+    if (dayTotal > best) localStorage.setItem('last-light-pier-best', String(dayTotal));
+  } catch { /* private mode: best-day simply does not persist */ }
+}
+
+// ---- phase transitions -------------------------------------------------
+
+function beginCharge() {
+  if (state.screen !== 'play' || state.phase !== 'aim' || state.overlay) return;
+  state.phase = 'charge';
+  state.charge = 0;
+}
+
+function releaseCast() {
+  if (state.phase !== 'charge') return;
+  const power = state.charge;
+  // Green zone 0.55..0.85 lands on the aim point; under throws short,
+  // over throws long. The zone you land in decides what can bite.
+  let landX = state.aimX;
+  if (power < 0.55) landX -= (0.55 - power) * 420;
+  else if (power > 0.85) landX += (power - 0.85) * 420;
+  landX = Math.max(455, Math.min(1252, landX));
+  const from = state.castFrom;
+  const flight = 0.75;
+  state.bobber = {
+    x: from.x, y: from.y,
+    vx: (landX - from.x) / flight,
+    vy: (452 - from.y) / flight - 0.5 * 620 * flight,
+    landed: false, landX,
+  };
+  state.phase = 'cast';
+  state.castsUsed += 1;
+  sfx.cast();
+  state.message = power >= 0.55 && power <= 0.85 ? 'Clean cast.' : power < 0.55 ? 'Short. It will still fish.' : 'Long. Deep water, then.';
+}
+
+function bobberLands() {
+  const b = state.bobber;
+  b.landed = true;
+  b.y = 452;
+  splash(b.x, 452, 12);
+  sfx.plop();
+  const zone = zoneAt(b.x);
+  const lastLight = castsLeft(state) <= 2;
+  state.pending = rollCatch(rng, zone.id, state.upgrades.bait, lastLight);
+  state.phase = 'wait';
+  state.waitUntil = state.t + 1.7 + rng() * 3.1;
+  state.nibbleAt = state.t + 0.8 + rng() * 1.4;
+  state.message = `${zone.name}. Watch the bobber…`;
+  announce(`Cast into ${zone.name}. Waiting for a bite.`);
+}
+
+function startBite() {
+  state.phase = 'bite';
+  state.biteAt = state.t;
+  state.biteEnds = state.t + 0.85 + state.upgrades.rod * 0.18;
+  splash(state.bobber.x, 452, 18);
+  sfx.bite();
+  state.message = 'Bite! Press now!';
+  announce('A fish is biting. Press now to hook it.');
+}
+
+function hookAttempt() {
+  if (state.phase === 'wait') {
+    // Struck too early: the fish spooks, cast is spent.
+    splash(state.bobber.x, 452, 8);
+    sfx.escape();
+    state.pending = null;
+    state.bobber = null;
+    toast('Too soon', 'You pulled the bait away from it.');
+    return;
+  }
+  if (state.phase !== 'bite') return;
+  const reaction = state.t - state.biteAt;
+  const perfect = reaction <= 0.28;
+  const fight = state.pending.species.fight;
+  state.phase = 'reel';
+  state.reel = {
+    progress: perfect ? 0.28 : 0.1,
+    tension: 0.25,
+    mode: 'calm',
+    modeUntil: state.t + 1.5 + rng() * 1.2,
+    fishX: state.bobber.x,
+    fishY: 470,
+    perfect,
+    fight,
+    reelClickAt: 0,
+  };
+  sfx.hook();
+  splash(state.bobber.x, 452, 16);
+  state.message = perfect
+    ? 'Perfect hook. Hold to reel, ease off when it surges.'
+    : 'Hooked. Hold to reel, ease off when it surges.';
+  announce('Hooked. Hold to reel in, release when the fish surges.');
+}
+
+function landCatch() {
+  const c = state.pending;
+  state.creel.push(c);
+  state.totalCaught += 1;
+  const entry = state.log[c.species.id] || { count: 0, bestKg: 0 };
+  entry.count += 1;
+  entry.bestKg = Math.max(entry.bestKg, c.kg);
+  state.log[c.species.id] = entry;
+  state.lastCatch = c;
+  state.phase = 'catch';
+  state.catchUntil = state.t + 2.6;
+  splash(state.reel.fishX, 452, 26, '#ffe9b8');
+  sfx.catchJingle(c.species.rarity);
+  announce(`Caught a ${c.species.name}, ${c.kg} kilos, worth ${c.coins} coins. ${state.creel.length} in the creel.`);
+  state.pending = null;
+  state.reel = null;
+  state.bobber = null;
+}
+
+function loseFish(kind) {
+  if (kind === 'snap') { sfx.snap(); toast('Line snapped', 'It was too strong. Ease off during surges.'); }
+  else { sfx.escape(); toast('It slipped away', 'Keep some pressure on, but not all of it.'); }
+  state.pending = null;
+  state.reel = null;
+  state.bobber = null;
+}
+
+function afterCast() {
+  state.toast = null;
+  if (castsLeft(state) <= 0) endDay();
+  else {
+    state.phase = 'aim';
+    state.message = castsLeft(state) <= 2
+      ? 'Last light. Something pale moves in The Deep…'
+      : 'Cast again. Aim with the mouse or arrow keys.';
+  }
+}
+
+// ---- update ------------------------------------------------------------
+
+function update(dt) {
+  state.t += dt;
+  for (const p of state.particles) {
+    p.life -= dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 520 * dt;
+  }
+  state.particles = state.particles.filter((p) => p.life > 0);
+  for (const r of state.ripples) { r.r += 42 * dt; r.alpha *= Math.pow(0.25, dt); }
+  state.ripples = state.ripples.filter((r) => r.r < r.maxR && r.alpha > 0.02);
+  for (const s of state.shadows) {
+    s.x += s.dir * s.speed * dt;
+    if (s.x > 1260) { s.x = 1260; s.dir = -1; }
+    if (s.x < 450) { s.x = 450; s.dir = 1; }
+  }
+  if (state.frozen || state.screen !== 'play' || state.overlay) return;
+
+  if (state.phase === 'charge') {
+    state.charge = Math.min(1, state.charge + dt / 0.95);
+  } else if (state.phase === 'cast' && state.bobber) {
+    const b = state.bobber;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.vy += 620 * dt;
+    if (b.y >= 452 && b.vy > 0) bobberLands();
+  } else if (state.phase === 'wait') {
+    if (state.t >= state.nibbleAt && state.t < state.waitUntil - 0.4) {
+      state.nibbleAt = state.t + 0.9 + rng() * 1.6;
+      state.ripples.push({ x: state.bobber.x, y: 456, r: 4, maxR: 26, alpha: 0.4 });
+      sfx.nibble();
+    }
+    if (state.t >= state.waitUntil) startBite();
+  } else if (state.phase === 'bite') {
+    if (state.t >= state.biteEnds) {
+      sfx.escape();
+      state.pending = null;
+      state.bobber = null;
+      toast('It got away', 'Strike the moment the bobber dives.');
+    }
+  } else if (state.phase === 'reel' && state.reel) {
+    updateReel(dt);
+  } else if (state.phase === 'catch') {
+    if (state.t >= state.catchUntil) afterCast();
+  } else if (state.phase === 'toast') {
+    if (state.toast && state.t >= state.toast.until) afterCast();
+  }
+}
+
+function updateReel(dt) {
+  const r = state.reel;
+  const holding = state.pointer.down || state.keys[' '];
+  if (state.t >= r.modeUntil) {
+    if (r.mode === 'calm') { r.mode = 'warn'; r.modeUntil = state.t + 0.55; }
+    else if (r.mode === 'warn') {
+      r.mode = 'surge'; r.modeUntil = state.t + 0.85;
+      splash(r.fishX, 452, 14);
+      sfx.splash();
+    } else { r.mode = 'calm'; r.modeUntil = state.t + 1.5 + rng() * 1.4; }
+  }
+  const tensionCap = 1 + state.upgrades.line * 0.28;
+  if (holding) {
+    const surgePenalty = r.mode === 'surge' ? 2.1 : 1;
+    r.tension += dt * (0.34 + r.fight * 0.028) * surgePenalty;
+    r.progress += dt * 0.21 * (1 - r.fight * 0.035) * (r.mode === 'surge' ? 0.35 : 1);
+    if (state.t >= r.reelClickAt) { r.reelClickAt = state.t + 0.09; sfx.reel(); }
+  } else {
+    r.tension -= dt * 0.62;
+    r.progress -= dt * (r.mode === 'surge' ? 0.055 : 0.018);
+  }
+  r.tension = Math.max(0, r.tension);
+  r.progress = Math.max(0, r.progress);
+  // The fish is dragged toward the pier as progress climbs.
+  const startX = state.bobber ? state.bobber.x : 900;
+  r.fishX = startX + (430 - startX) * r.progress + Math.sin(state.t * 7) * 6;
+  r.fishY = 466 + Math.sin(state.t * 9) * 7;
+  if (decor() < dt * 6) splash(r.fishX, 452, 4);
+  if (r.tension >= tensionCap) loseFish('snap');
+  else if (r.progress >= 1) landCatch();
+  else if (r.progress <= 0 && state.t - state.biteAt > 6) loseFish('slip');
+}
+
+// ---- shop --------------------------------------------------------------
+
+function buyUpgrade(id) {
+  const def = UPGRADES.find((u) => u.id === id);
+  const level = state.upgrades[id];
+  if (level >= def.costs.length) { sfx.deny(); return; }
+  const cost = def.costs[level];
+  if (state.coins < cost) { sfx.deny(); state.message = `Need ${cost} coins for ${def.name}.`; return; }
+  state.coins -= cost;
+  state.upgrades[id] += 1;
+  sfx.buy();
+  state.message = `${def.name} upgraded to level ${level + 1}.`;
+  announce(state.message);
+}
+
+// ---- input -------------------------------------------------------------
+
+function toLogical(event) {
+  const rect = canvas.getBoundingClientRect();
+  const scale = Math.min(rect.width / W, rect.height / H);
+  const ox = (rect.width - W * scale) / 2;
+  const oy = (rect.height - H * scale) / 2;
+  return {
+    x: (event.clientX - rect.left - ox) / scale,
+    y: (event.clientY - rect.top - oy) / scale,
+  };
+}
+
+function press(x, y) {
+  unlockAudio();
+  // Buttons first: they sit above the water.
+  for (const b of buttonRects(state)) {
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      handleButton(b.id);
+      return true;
+    }
+  }
+  if (state.screen === 'title') { startDay(); return true; }
+  if (state.screen === 'dayend') return true;
+  if (state.overlay) { state.overlay = null; return true; }
+  if (state.phase === 'aim') beginCharge();
+  else if (state.phase === 'wait' || state.phase === 'bite') hookAttempt();
+  else if (state.phase === 'catch') afterCast();
+  return true;
+}
+
+function handleButton(id) {
+  unlockAudio();
+  if (id === 'start') startDay();
+  else if (id === 'next-day') { state.day += 1; startDay(); }
+  else if (id === 'log') state.overlay = state.overlay === 'log' ? null : 'log';
+  else if (id === 'shop') state.overlay = state.overlay === 'shop' ? null : 'shop';
+  else if (id === 'close-overlay') state.overlay = null;
+  else if (id === 'mute') setMuted(!isMuted());
+  else if (id.startsWith('buy-')) buyUpgrade(id.slice(4));
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  const p = toLogical(e);
+  state.pointer.x = p.x;
+  state.pointer.y = p.y;
+  if (state.screen === 'play' && state.phase === 'aim') {
+    state.aimX = Math.max(455, Math.min(1252, p.x));
+  }
+});
+canvas.addEventListener('pointerdown', (e) => {
+  const p = toLogical(e);
+  state.pointer.down = true;
+  press(p.x, p.y);
+});
+window.addEventListener('pointerup', () => {
+  state.pointer.down = false;
+  if (state.phase === 'charge') releaseCast();
+});
+
+window.addEventListener('keydown', (e) => {
+  const key = e.key.toLowerCase();
+  if ([' ', 'arrowleft', 'arrowright'].includes(key)) e.preventDefault();
+  if (e.repeat) return;
+  state.keys[key] = true;
+  unlockAudio();
+  if (key === 'm') { setMuted(!isMuted()); return; }
+  if (key === 'l' && state.screen !== 'title') { state.overlay = state.overlay === 'log' ? null : 'log'; return; }
+  if (key === 'b' && state.screen !== 'title') { state.overlay = state.overlay === 'shop' ? null : 'shop'; return; }
+  if (key === 'escape') { state.overlay = null; return; }
+  if (key === 'arrowleft') state.aimX = Math.max(455, state.aimX - 36);
+  if (key === 'arrowright') state.aimX = Math.min(1252, state.aimX + 36);
+  if (key === 'enter') {
+    if (state.screen === 'title') startDay();
+    else if (state.screen === 'dayend' && !state.overlay) { state.day += 1; startDay(); }
+    return;
+  }
+  if (key === ' ') {
+    if (state.screen === 'title') startDay();
+    else if (state.phase === 'aim') beginCharge();
+    else if (state.phase === 'wait' || state.phase === 'bite') hookAttempt();
+    else if (state.phase === 'catch') afterCast();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  const key = e.key.toLowerCase();
+  state.keys[key] = false;
+  if (key === ' ' && state.phase === 'charge') releaseCast();
+});
+
+// ---- frame loop --------------------------------------------------------
+
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(window.innerWidth * dpr);
+  canvas.height = Math.round(window.innerHeight * dpr);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const shot = new URLSearchParams(location.search).get('shot');
+if (shot) applyShot(state, shot, { startDay, splash });
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  const scale = Math.min(canvas.width / W, canvas.height / H);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#10182b';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(scale, 0, 0, scale, (canvas.width - W * scale) / 2, (canvas.height - H * scale) / 2);
+  draw(ctx, state);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Exposed for the headless smoke test; harmless in play.
+window.__pier = { state, SPECIES };
