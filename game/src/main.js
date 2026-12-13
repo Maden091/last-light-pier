@@ -5,7 +5,7 @@
 // input and rules.
 
 import { makeRng, seedFromQuery } from './random.js';
-import { SPECIES, UPGRADES, rollCatch, zoneAt } from './species.js';
+import { SPECIES, UPGRADES, rollCatch, zoneAt, maxCastX } from './species.js';
 import { sfx, unlockAudio, setMuted, isMuted } from './audio.js';
 import { draw, buttonRects, W, H } from './render.js';
 import { applyShot } from './shots.js';
@@ -31,6 +31,11 @@ function freshState() {
     creel: [],                // today's catches, sold at day end
     log: {},                  // speciesId -> { count, bestKg }
     legend: false,
+    victory: false,           // goal screen shown once
+    endless: false,
+    depth: 'float',           // float | sink rig (F toggles)
+    shake: 0,
+    catchFlags: null,         // { newSpecies, personalBest } for the card
     aimX: 850,
     charge: 0,
     bobber: null,             // { x, y, vx, vy, landed }
@@ -63,6 +68,8 @@ export function clockLabel(s) {
   return `${String((mins / 60) | 0).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
 }
 export function duskAmount(s) { return Math.min(1, s.castsUsed / castsPerDay(s)); }
+// The Moonfish window: 19:30-20:00 on the day clock.
+export function isMoonWindow(s) { return duskAmount(s) >= 0.875; }
 state.castsUsed = 0;
 
 function announce(text) { statusEl.textContent = text; }
@@ -129,6 +136,11 @@ function endDay() {
   if (total > 0) setTimeout(() => sfx.coin(), 350);
   checkLegend();
   saveBest(total);
+  if (!state.victory && state.legend) {
+    state.victory = true;
+    state.screen = 'victory';
+    announce('Goal completed. You are a pier legend.');
+  }
   announce(`Day ${state.day} done. Sold the creel for ${total} coins.`);
 }
 
@@ -163,7 +175,7 @@ function releaseCast() {
   let landX = state.aimX;
   if (power < 0.55) landX -= (0.55 - power) * 420;
   else if (power > 0.85) landX += (power - 0.85) * 420;
-  landX = Math.max(455, Math.min(1252, landX));
+  landX = Math.max(455, Math.min(maxCastX(state.upgrades.rod), landX));
   const from = state.castFrom;
   const flight = 0.75;
   state.bobber = {
@@ -185,12 +197,12 @@ function bobberLands() {
   splash(b.x, 452, 12);
   sfx.plop();
   const zone = zoneAt(b.x);
-  const lastLight = castsLeft(state) <= 2;
-  state.pending = rollCatch(rng, zone.id, state.upgrades.bait, lastLight);
+  state.pending = rollCatch(rng, zone.id, state.upgrades.bait,
+    isMoonWindow(state), state.depth);
   state.phase = 'wait';
   state.waitUntil = state.t + 1.7 + rng() * 3.1;
   state.nibbleAt = state.t + 0.8 + rng() * 1.4;
-  state.message = `${zone.name}. Watch the bobber…`;
+  state.message = `${zone.name}, ${state.depth === 'sink' ? 'sunk rig' : 'floated bait'}. Watch the bobber…`;
   announce(`Cast into ${zone.name}. Waiting for a bite.`);
 }
 
@@ -228,10 +240,13 @@ function hookAttempt() {
     fishY: 470,
     perfect,
     fight,
+    surgeStyle: state.pending.species.surge || 'steady',
+    surgeCount: 0,
     reelClickAt: 0,
   };
   sfx.hook();
-  splash(state.bobber.x, 452, 16);
+  if (perfect) state.shake = 0.4;
+  splash(state.bobber.x, 452, perfect ? 30 : 16, perfect ? '#ffe9b8' : '#cfe8ee');
   state.message = perfect
     ? 'Perfect hook. Hold to reel, ease off when it surges.'
     : 'Hooked. Hold to reel, ease off when it surges.';
@@ -243,6 +258,10 @@ function landCatch() {
   state.creel.push(c);
   state.totalCaught += 1;
   const entry = state.log[c.species.id] || { count: 0, bestKg: 0 };
+  state.catchFlags = {
+    newSpecies: entry.count === 0,
+    personalBest: entry.count > 0 && c.kg > entry.bestKg,
+  };
   entry.count += 1;
   entry.bestKg = Math.max(entry.bestKg, c.kg);
   state.log[c.species.id] = entry;
@@ -270,7 +289,7 @@ function afterCast() {
   if (castsLeft(state) <= 0) endDay();
   else {
     state.phase = 'aim';
-    state.message = castsLeft(state) <= 2
+    state.message = isMoonWindow(state)
       ? 'Last light. Something pale moves in The Deep…'
       : 'Cast again. Aim with the mouse or arrow keys.';
   }
@@ -280,6 +299,7 @@ function afterCast() {
 
 function update(dt) {
   state.t += dt;
+  state.shake = Math.max(0, state.shake - dt * 1.6);
   for (const p of state.particles) {
     p.life -= dt;
     p.x += p.vx * dt;
@@ -330,17 +350,33 @@ function update(dt) {
 function updateReel(dt) {
   const r = state.reel;
   const holding = state.pointer.down || state.keys[' '];
+  // Each species fights in its own rhythm: small fish dart in quick,
+  // short bursts; Amberjack lean on the line in one long heavy pull;
+  // the Moonfish (and the Koi) surge twice with a breath between.
+  const PATTERN = {
+    quick:  { warn: 0.35, surge: 0.45, calm: [0.9, 0.7], pull: 1.35 },
+    steady: { warn: 0.6,  surge: 1.45, calm: [1.6, 1.2], pull: 1.0 },
+    double: { warn: 0.5,  surge: 0.7,  calm: [1.4, 1.0], pull: 1.2 },
+    calm:   { warn: 0.55, surge: 0.6,  calm: [1.8, 1.4], pull: 0.7 },
+  };
+  const pat = PATTERN[r.surgeStyle] || PATTERN.steady;
   if (state.t >= r.modeUntil) {
-    if (r.mode === 'calm') { r.mode = 'warn'; r.modeUntil = state.t + 0.55; }
+    if (r.mode === 'calm') { r.mode = 'warn'; r.modeUntil = state.t + pat.warn; }
     else if (r.mode === 'warn') {
-      r.mode = 'surge'; r.modeUntil = state.t + 0.85;
-      splash(r.fishX, 452, 14);
+      r.mode = 'surge'; r.modeUntil = state.t + pat.surge;
+      splash(r.fishX, 452, 18);
       sfx.splash();
-    } else { r.mode = 'calm'; r.modeUntil = state.t + 1.5 + rng() * 1.4; }
+    } else if (r.surgeStyle === 'double' && r.surgeCount < 1) {
+      r.surgeCount += 1;
+      r.mode = 'warn'; r.modeUntil = state.t + 0.38; // the breath, then again
+    } else {
+      r.surgeCount = 0;
+      r.mode = 'calm'; r.modeUntil = state.t + pat.calm[0] + rng() * pat.calm[1];
+    }
   }
   const tensionCap = 1 + state.upgrades.line * 0.28;
   if (holding) {
-    const surgePenalty = r.mode === 'surge' ? 2.1 : 1;
+    const surgePenalty = r.mode === 'surge' ? 2.1 * pat.pull : 1;
     r.tension += dt * (0.34 + r.fight * 0.028) * surgePenalty;
     r.progress += dt * 0.21 * (1 - r.fight * 0.035) * (r.mode === 'surge' ? 0.35 : 1);
     if (state.t >= r.reelClickAt) { r.reelClickAt = state.t + 0.09; sfx.reel(); }
@@ -354,7 +390,9 @@ function updateReel(dt) {
   const startX = state.bobber ? state.bobber.x : 900;
   r.fishX = startX + (430 - startX) * r.progress + Math.sin(state.t * 7) * 6;
   r.fishY = 466 + Math.sin(state.t * 9) * 7;
-  if (decor() < dt * 6) splash(r.fishX, 452, 4);
+  if (decor() < dt * (r.mode === 'surge' ? 22 : 8)) {
+    splash(r.fishX + (decor() - 0.5) * 60, 452, r.mode === 'surge' ? 7 : 3, '#eef7f9');
+  }
   if (r.tension >= tensionCap) loseFish('snap');
   else if (r.progress >= 1) landCatch();
   else if (r.progress <= 0 && state.t - state.biteAt > 6) loseFish('slip');
@@ -398,7 +436,7 @@ function press(x, y) {
     }
   }
   if (state.screen === 'title') { startDay(); return true; }
-  if (state.screen === 'dayend') return true;
+  if (state.screen === 'dayend' || state.screen === 'victory') return true;
   if (state.overlay) { state.overlay = null; return true; }
   if (state.phase === 'aim') beginCharge();
   else if (state.phase === 'wait' || state.phase === 'bite') hookAttempt();
@@ -410,6 +448,7 @@ function handleButton(id) {
   unlockAudio();
   if (id === 'start') startDay();
   else if (id === 'next-day') { state.day += 1; startDay(); }
+  else if (id === 'endless') { state.endless = true; state.screen = 'dayend'; }
   else if (id === 'log') state.overlay = state.overlay === 'log' ? null : 'log';
   else if (id === 'shop') state.overlay = state.overlay === 'shop' ? null : 'shop';
   else if (id === 'close-overlay') state.overlay = null;
@@ -422,7 +461,7 @@ canvas.addEventListener('pointermove', (e) => {
   state.pointer.x = p.x;
   state.pointer.y = p.y;
   if (state.screen === 'play' && state.phase === 'aim') {
-    state.aimX = Math.max(455, Math.min(1252, p.x));
+    state.aimX = Math.max(455, Math.min(maxCastX(state.upgrades.rod), p.x));
   }
 });
 canvas.addEventListener('pointerdown', (e) => {
@@ -445,10 +484,19 @@ window.addEventListener('keydown', (e) => {
   if (key === 'l' && state.screen !== 'title') { state.overlay = state.overlay === 'log' ? null : 'log'; return; }
   if (key === 'b' && state.screen !== 'title') { state.overlay = state.overlay === 'shop' ? null : 'shop'; return; }
   if (key === 'escape') { state.overlay = null; return; }
+  if (key === 'f' && state.screen === 'play' && state.phase === 'aim') {
+    state.depth = state.depth === 'float' ? 'sink' : 'float';
+    state.message = state.depth === 'sink'
+      ? 'Sinker on: the bait drops to the heavy fish.'
+      : 'Float rig: the bait rides near the surface.';
+    announce(state.message);
+    return;
+  }
   if (key === 'arrowleft') state.aimX = Math.max(455, state.aimX - 36);
-  if (key === 'arrowright') state.aimX = Math.min(1252, state.aimX + 36);
+  if (key === 'arrowright') state.aimX = Math.min(maxCastX(state.upgrades.rod), state.aimX + 36);
   if (key === 'enter') {
     if (state.screen === 'title') startDay();
+    else if (state.screen === 'victory') { state.endless = true; state.screen = 'dayend'; }
     else if (state.screen === 'dayend' && !state.overlay) { state.day += 1; startDay(); }
     return;
   }

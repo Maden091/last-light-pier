@@ -3,7 +3,7 @@
 // in code: sky, pier, angler, fish, HUD and panels. No images, no fonts
 // beyond the system stack, no network.
 
-import { SPECIES, UPGRADES, ZONES, RARITY, zoneAt } from './species.js';
+import { SPECIES, UPGRADES, ZONES, RARITY, zoneAt, maxCastX } from './species.js';
 import { isMuted } from './audio.js';
 
 export const W = 1280;
@@ -39,6 +39,18 @@ function panel(ctx, x, y, w, h, r = 14) {
   ctx.lineWidth = 1;
   ctx.stroke();
 }
+// Dark pill behind a line of text, so it stays readable over bright water.
+function pillText(ctx, str, x, y, size, color = INK, weight = 600) {
+  ctx.font = `${weight} ${size}px "Segoe UI", system-ui, -apple-system, sans-serif`;
+  const w = ctx.measureText(str).width + 28;
+  roundRect(ctx, x - w / 2, y - size - 7, w, size + 16, (size + 16) / 2);
+  ctx.fillStyle = 'rgba(10, 18, 32, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = HAIRLINE;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  text(ctx, str, x, y, size, color, 'center', weight);
+}
 function text(ctx, str, x, y, size, color = INK, align = 'left', weight = 500) {
   ctx.font = `${weight} ${size}px "Segoe UI", system-ui, -apple-system, sans-serif`;
   ctx.fillStyle = color;
@@ -55,9 +67,13 @@ export function buttonRects(state) {
     rects.push({ id: 'start', x: 520, y: 560, w: 240, h: 54, label: 'Start fishing' });
     return rects;
   }
+  if (state.screen === 'victory') {
+    rects.push({ id: 'endless', x: 500, y: 600, w: 280, h: 54, label: 'Keep fishing (Endless)' });
+    return rects;
+  }
   rects.push({ id: 'log', x: 1012, y: 16, w: 76, h: 36, label: 'Log  L' });
   rects.push({ id: 'shop', x: 1096, y: 16, w: 84, h: 36, label: 'Shop  B' });
-  rects.push({ id: 'mute', x: 1188, y: 16, w: 76, h: 36, label: isMuted() ? 'Sound off' : 'Sound on' });
+  rects.push({ id: 'mute', x: 1188, y: 16, w: 76, h: 36, label: isMuted() ? 'Muted' : 'Sound' });
   if (state.screen === 'dayend' && !state.overlay) {
     rects.push({ id: 'next-day', x: 880, y: 688, w: 220, h: 50, label: `Start day ${state.day + 1}` });
     UPGRADES.forEach((u, i) => {
@@ -78,7 +94,7 @@ export function buttonRects(state) {
 
 function drawButtons(ctx, state) {
   for (const b of buttonRects(state)) {
-    const primary = b.id === 'start' || b.id === 'next-day';
+    const primary = b.id === 'start' || b.id === 'next-day' || b.id === 'endless';
     roundRect(ctx, b.x, b.y, b.w, b.h, 10);
     ctx.fillStyle = primary ? AMBER : 'rgba(16, 26, 44, 0.82)';
     ctx.fill();
@@ -102,12 +118,15 @@ function drawSky(ctx, state) {
   ctx.fillRect(0, 0, W, SURFACE);
 
   // Stars come out as the light goes.
-  if (dusk > 0.35) {
-    ctx.fillStyle = `rgba(244,234,216,${(dusk - 0.35) * 0.9})`;
-    for (let i = 0; i < 70; i++) {
+  if (dusk > 0.2) {
+    const shown = Math.floor(((dusk - 0.2) / 0.8) * 110);
+    for (let i = 0; i < shown; i++) {
       const x = (i * 173) % W;
-      const y = (i * 97) % 240;
-      ctx.fillRect(x, y, i % 5 === 0 ? 2 : 1.3, i % 5 === 0 ? 2 : 1.3);
+      const y = (i * 97) % 260;
+      const tw = 0.55 + 0.45 * Math.sin(state.t * (1 + (i % 5) * 0.4) + i * 2.3);
+      ctx.fillStyle = `rgba(244,234,216,${Math.min(0.95, (dusk - 0.2) * 1.5) * tw})`;
+      const r = i % 7 === 0 ? 2.2 : 1.3;
+      ctx.fillRect(x, y, r, r);
     }
   }
 
@@ -205,7 +224,40 @@ function drawWater(ctx, state) {
     ctx.fill();
     ctx.fillStyle = '#f4ead8';
     ctx.fillRect(mid - 8, bobY - 3, 16, 4);
-    text(ctx, zone.name, mid, SURFACE + 30, 14, 'rgba(244,234,216,0.62)', 'center', 600);
+  }
+  // Zone labels ride above the waterline on dark pills, and step aside
+  // whenever a modal (title, day end, log, shop) owns the screen.
+  if (state.screen === 'play' && !state.overlay &&
+      state.phase !== 'catch' && state.phase !== 'toast') {
+    for (const zone of ZONES) {
+      // The aim pill already names the targeted zone; don't stack labels.
+      if ((state.phase === 'aim' || state.phase === 'charge') &&
+          zoneAt(state.aimX).id === zone.id) continue;
+      const mid = (zone.x0 + zone.x1) / 2;
+      pillText(ctx, zone.name, mid, SURFACE - 18, 14, 'rgba(244,234,216,0.92)', 600);
+    }
+  }
+  // Lantern light rippling on the water below the pier end.
+  for (let i = 0; i < 22; i++) {
+    const y = SURFACE + 10 + i * 9;
+    const spread = 14 + i * 2.6;
+    const x = 408 + Math.sin(i * 7.3 + state.t * 2.1) * spread * 0.5;
+    const w = 10 + ((i * 29) % 26);
+    ctx.fillStyle = `rgba(255, 180, 84, ${0.26 - i * 0.01})`;
+    ctx.fillRect(x - w / 2, y, w, 2.2);
+  }
+  // At last light a pale glow gathers in The Deep: the Moonfish is up.
+  if (dusk > 0.8 && state.screen === 'play') {
+    const pulse = 0.5 + 0.5 * Math.sin(state.t * 1.8);
+    const gx = 1115 + Math.sin(state.t * 0.5) * 30;
+    const glow = ctx.createRadialGradient(gx, 566, 6, gx, 566, 120);
+    glow.addColorStop(0, `rgba(214, 228, 248, ${0.22 + pulse * 0.12})`);
+    glow.addColorStop(1, 'rgba(214, 228, 248, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(gx - 130, 436, 260, 260);
+    drawFishShape(ctx, gx, 566 + Math.sin(state.t * 1.3) * 8, 92, -1,
+      'rgba(223,230,242,0.5)', 'rgba(255,255,255,0.5)', 'moon',
+      Math.sin(state.t * 4) * 0.4, 'rgba(169,184,212,0.5)');
   }
 
   // Ambient fish shadows drifting under the surface.
@@ -371,9 +423,9 @@ function drawPierAndAngler(ctx, state) {
 
 function rodTip(state) {
   const bend = state.phase === 'reel' && state.reel
-    ? Math.min(1, state.reel.tension) * 46
-    : state.phase === 'charge' ? state.charge * 26 : 0;
-  return { x: 318 + bend * 0.4, y: 300 + bend };
+    ? Math.pow(Math.min(1.15, state.reel.tension), 1.4) * 82
+    : state.phase === 'charge' ? state.charge * 30 : 0;
+  return { x: 318 + bend * 0.55, y: 300 + bend };
 }
 
 function drawAngler(ctx, state) {
@@ -449,12 +501,27 @@ function drawLineAndBobber(ctx, state) {
   else if (state.bobber) target = { x: state.bobber.x, y: state.bobber.y };
   if (target) {
     const sag = state.phase === 'reel' ? 8 : 42;
+    const jitter = state.phase === 'reel' && state.reel
+      ? Math.sin(state.t * 47) * Math.min(1, state.reel.tension) * 5 : 0;
     ctx.strokeStyle = 'rgba(244,234,216,0.85)';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(tip.x, tip.y);
-    ctx.quadraticCurveTo((tip.x + target.x) / 2, Math.max(tip.y, target.y) + sag, target.x, target.y);
+    ctx.quadraticCurveTo((tip.x + target.x) / 2 + jitter,
+      Math.max(tip.y, target.y) + sag, target.x, target.y);
     ctx.stroke();
+  }
+  // Foam ring where the hooked fish thrashes.
+  if (state.phase === 'reel' && state.reel) {
+    const fx = state.reel.fishX;
+    for (let i = 0; i < 7; i++) {
+      const a = state.t * 3 + i * 0.9;
+      ctx.beginPath();
+      ctx.ellipse(fx + Math.cos(a) * (26 + (i % 3) * 14), SURFACE + 4 + Math.sin(a * 2) * 3,
+        9 + (i % 4) * 4, 3.2, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(238,247,249,${0.35 + (i % 3) * 0.14})`;
+      ctx.fill();
+    }
   }
   if (state.bobber && state.phase !== 'reel') {
     const b = state.bobber;
@@ -501,9 +568,13 @@ function drawHud(ctx, state) {
   const creelValue = state.creel.reduce((s, c) => s + c.coins, 0);
   text(ctx, `Creel ${state.creel.length} · ${creelValue}c`, 216 + castsTotal * 17 + 14, 50, 17, MUTED, 'left', 550);
   text(ctx, `${state.coins} coins`, 640, 50, 19, AMBER, 'right', 650);
+  if (state.screen === 'play') {
+    pillText(ctx, state.depth === 'sink' ? 'Rig: sink (F)' : 'Rig: float (F)',
+      1196, 92, 13, MUTED, 600);
+  }
 
   // Message bar (the day-end panel carries its own summary)
-  if (state.screen !== 'dayend') {
+  if (state.screen !== 'dayend' && state.screen !== 'victory') {
     panel(ctx, 300, 736, 680, 46, 12);
     text(ctx, state.message, 640, 766, 18, INK, 'center', 550);
   }
@@ -520,7 +591,30 @@ function drawAimAndPower(ctx, state) {
     ctx.ellipse(state.aimX, SURFACE + 6, 34, 10, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    text(ctx, zone.name, state.aimX, SURFACE - 22, 15, AMBER, 'center', 650);
+    pillText(ctx, zone.name, state.aimX, SURFACE - 52, 15, AMBER, 650);
+    // Dotted cast arc from the rod tip to the aim point.
+    const tip = rodTip(state);
+    ctx.fillStyle = 'rgba(255,180,84,0.75)';
+    for (let i = 1; i < 16; i++) {
+      const t = i / 16;
+      const x = tip.x + (state.aimX - tip.x) * t;
+      const y = tip.y + (SURFACE - tip.y) * t - Math.sin(t * Math.PI) * 150;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Where a stock rod runs out of reach, say so on the water.
+    const reach = maxCastX(state.upgrades.rod);
+    if (reach < 1252) {
+      ctx.strokeStyle = 'rgba(244,234,216,0.4)';
+      ctx.setLineDash([4, 7]);
+      ctx.beginPath();
+      ctx.moveTo(reach, SURFACE - 64);
+      ctx.lineTo(reach, SURFACE + 46);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      pillText(ctx, 'rod reach', reach, SURFACE + 68, 12, MUTED, 600);
+    }
   }
   if (state.phase === 'charge') {
     const x = 490, y = 668, w = 300, h = 20;
@@ -541,50 +635,70 @@ function drawReelMeters(ctx, state) {
   if (state.phase !== 'reel' || !state.reel) return;
   const r = state.reel;
   const cap = 1 + state.upgrades.line * 0.28;
-  const x = 1112, y = 150, w = 34, h = 330;
-  panel(ctx, x - 52, y - 58, 150, h + 128, 14);
-  text(ctx, 'Tension', x + w / 2, y - 30, 15, MUTED, 'center', 600);
-  roundRect(ctx, x, y, w, h, 10);
+  // Slim meter hugging the right edge, clear of the water and zone labels.
+  const x = 1224, y = 168, w = 20, h = 300;
+  panel(ctx, 1188, y - 56, 80, h + 150, 14);
+  text(ctx, 'Tension', x + w / 2, y - 32, 13, MUTED, 'center', 600);
+  roundRect(ctx, x, y, w, h, 9);
   ctx.fillStyle = 'rgba(244,234,216,0.12)';
   ctx.fill();
   const frac = Math.min(1, r.tension / cap);
   const fillH = h * frac;
-  roundRect(ctx, x, y + h - fillH, w, fillH, 10);
+  roundRect(ctx, x, y + h - fillH, w, fillH, 9);
   ctx.fillStyle = frac > 0.82 ? '#e4572e' : frac > 0.58 ? AMBER : '#5fc7b4';
   ctx.fill();
-  // Danger line
-  ctx.fillStyle = 'rgba(228,87,46,0.9)';
-  ctx.fillRect(x - 6, y + h * 0.12, w + 12, 3);
-  text(ctx, 'snap', x + w / 2, y + h * 0.12 - 8, 12, '#e4572e', 'center', 600);
+  ctx.fillStyle = 'rgba(228,87,46,0.95)';
+  ctx.fillRect(x - 5, y + h * 0.12, w + 10, 3);
+  text(ctx, 'snap', x + w / 2, y + h * 0.12 - 8, 11, '#e4572e', 'center', 650);
 
-  // Progress
-  const py = y + h + 22;
-  text(ctx, 'Reeled in', x + w / 2, py, 14, MUTED, 'center', 600);
-  roundRect(ctx, x - 34, py + 10, 102, 14, 7);
+  const py = y + h + 24;
+  text(ctx, 'Reeled', x + w / 2, py, 12.5, MUTED, 'center', 600);
+  roundRect(ctx, x - 20, py + 10, 60, 13, 6);
   ctx.fillStyle = 'rgba(244,234,216,0.12)';
   ctx.fill();
-  roundRect(ctx, x - 34, py + 10, 102 * r.progress, 14, 7);
+  roundRect(ctx, x - 20, py + 10, 60 * r.progress, 13, 6);
   ctx.fillStyle = AMBER;
   ctx.fill();
 
-  if (r.mode === 'warn') text(ctx, 'It is about to surge…', 640, 150, 24, AMBER, 'center', 650);
-  if (r.mode === 'surge') text(ctx, 'Surge! Ease off!', 640, 150, 27, '#e4572e', 'center', 700);
-  if (r.perfect) text(ctx, 'Perfect hook', 640, 186, 16, '#5fc7b4', 'center', 600);
+  if (r.mode === 'warn') {
+    pillText(ctx, r.surgeStyle === 'double' && r.surgeCount > 0
+      ? 'Again — it surges twice!' : 'It is about to surge…', 640, 148, 21, AMBER, 650);
+  }
+  if (r.mode === 'surge') pillText(ctx, 'Surge! Ease off!', 640, 148, 24, '#ff8a66', 700);
+  if (r.perfect) pillText(ctx, 'Perfect hook', 640, 190, 15, '#5fc7b4', 650);
 }
 
 function drawCatchCard(ctx, state) {
   if (state.phase !== 'catch' || !state.lastCatch) return;
   const c = state.lastCatch;
   const sp = c.species;
-  const x = 390, y = 150, w = 500, h = 250;
+  const x = 365, y = 128, w = 550, h = 292;
   panel(ctx, x, y, w, h, 18);
-  text(ctx, 'Caught', x + w / 2, y + 40, 16, MUTED, 'center', 600);
-  drawFishShape(ctx, x + w / 2, y + 116, 168, 1, sp.body, sp.belly, sp.pattern,
+  text(ctx, 'Caught', x + w / 2, y + 38, 16, MUTED, 'center', 600);
+  const flags = state.catchFlags || {};
+  if (flags.newSpecies) {
+    ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
+    const bw = ctx.measureText('NEW SPECIES!').width + 28;
+    roundRect(ctx, x + w - 104 - bw / 2, y + 40 - 21, bw, 30, 15);
+    ctx.fillStyle = AMBER;
+    ctx.fill();
+    text(ctx, 'NEW SPECIES!', x + w - 104, y + 40, 14, '#2a1c08', 'center', 700);
+  } else if (flags.personalBest) {
+    ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
+    const bw = ctx.measureText('PERSONAL BEST!').width + 28;
+    roundRect(ctx, x + w - 112 - bw / 2, y + 40 - 21, bw, 30, 15);
+    ctx.fillStyle = '#5fc7b4';
+    ctx.fill();
+    text(ctx, 'PERSONAL BEST!', x + w - 112, y + 40, 14, '#0c2422', 'center', 700);
+  }
+  drawFishShape(ctx, x + w / 2, y + 112, 168, 1, sp.body, sp.belly, sp.pattern,
     Math.sin(state.t * 8) * 0.5, sp.fin);
-  text(ctx, sp.name, x + w / 2, y + 186, 32, INK, 'center', 650);
+  text(ctx, sp.name, x + w / 2, y + 184, 32, INK, 'center', 650);
   text(ctx, `${RARITY[sp.rarity].label} · ${c.kg.toFixed(2)} kg · worth ${c.coins} coins`,
-    x + w / 2, y + 218, 18, RARITY[sp.rarity].color, 'center', 600);
-  text(ctx, `${state.creel.length} in the creel — click or press Space`, x + w / 2, y + h + 30, 15, MUTED, 'center', 500);
+    x + w / 2, y + 214, 18, RARITY[sp.rarity].color, 'center', 600);
+  if (sp.habitat) text(ctx, sp.habitat, x + w / 2, y + 246, 15, MUTED, 'center', 500);
+  pillText(ctx, `${state.creel.length} in the creel — click or press Space`,
+    x + w / 2, y + h + 34, 15, INK, 600);
 }
 
 function drawToast(ctx, state) {
@@ -697,27 +811,89 @@ function drawDayEnd(ctx, state) {
 }
 
 function drawTitle(ctx, state) {
-  panel(ctx, 340, 108, 600, 430, 20);
-  text(ctx, 'Last Light Pier', 640, 196, 54, INK, 'center', 700);
-  text(ctx, 'One pier, one rod, and the hour before dark.', 640, 234, 18, MUTED, 'center', 500);
+  // Near-opaque modal: nothing behind it bleeds through the text.
+  roundRect(ctx, 320, 96, 640, 452, 20);
+  ctx.fillStyle = 'rgba(12, 18, 32, 0.94)';
+  ctx.fill();
+  ctx.strokeStyle = HAIRLINE;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  text(ctx, 'Last Light Pier', 640, 188, 54, INK, 'center', 700);
+  text(ctx, 'One pier, one rod, and the hour before dark.', 640, 226, 18, MUTED, 'center', 500);
   const lines = [
     'Aim with the mouse. Hold to charge, release in the green to cast.',
-    'When the bobber dives, strike fast to hook the fish.',
-    'Hold to reel in. Ease off when it surges, or the line snaps.',
+    'A stock rod reaches Midwater — a longer rod opens The Deep.',
+    'Press F to float the bait or sink it to the heavy fish.',
+    'When the bobber dives, strike fast. Hold to reel, ease off on surges.',
     'Sell the creel at dark, upgrade your gear, come back tomorrow.',
-    'At last light, something pale moves in The Deep…',
+    'After 19:30, something pale moves in The Deep…',
   ];
-  lines.forEach((line, i) => text(ctx, line, 640, 292 + i * 34, 16.5, INK, 'center', 500));
-  text(ctx, 'Keys: Space cast / hook / reel · ← → aim · L log · B shop · M mute',
-    640, 492, 14, MUTED, 'center', 500);
+  lines.forEach((line, i) => text(ctx, line, 640, 272 + i * 32, 16.5, INK, 'center', 500));
+  // Keys line with drawn arrow keys, sized to the text.
+  const keysY = 492;
+  text(ctx, 'Keys: Space cast / hook / reel ·', 492, keysY, 14, MUTED, 'right', 500);
+  for (const [cx, dir] of [[512, -1], [540, 1]]) {
+    roundRect(ctx, cx - 11, keysY - 16, 22, 20, 5);
+    ctx.fillStyle = 'rgba(244,234,216,0.12)';
+    ctx.fill();
+    ctx.strokeStyle = HAIRLINE;
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * 5, keysY - 6);
+    ctx.lineTo(cx - dir * 4, keysY - 11);
+    ctx.lineTo(cx - dir * 4, keysY - 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+  text(ctx, 'aim · F rig · L log · B shop · M mute', 562, keysY, 14, MUTED, 'left', 500);
   let best = 0;
   try { best = Number(localStorage.getItem('last-light-pier-best') || 0); } catch { best = 0; }
-  if (best > 0) text(ctx, `Best day so far: ${best} coins`, 640, 522, 14, AMBER, 'center', 600);
+  if (best > 0) text(ctx, `Best day so far: ${best} coins`, 640, 524, 14, AMBER, 'center', 600);
+}
+
+function drawVictory(ctx, state) {
+  ctx.fillStyle = 'rgba(8, 14, 26, 0.55)';
+  ctx.fillRect(0, 0, W, H);
+  roundRect(ctx, 340, 110, 600, 540, 20);
+  ctx.fillStyle = 'rgba(12, 18, 32, 0.95)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 180, 84, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  text(ctx, 'GOAL COMPLETED', 640, 196, 20, AMBER, 'center', 700);
+  text(ctx, 'Pier Legend', 640, 252, 52, INK, 'center', 700);
+  const moon = state.log.moonfish && state.log.moonfish.count > 0;
+  text(ctx, moon
+    ? 'You landed the Moonfish at last light.'
+    : 'Six hundred coins earned from this pier.',
+    640, 292, 18, MUTED, 'center', 500);
+  drawFishShape(ctx, 640, 372, 190, 1,
+    moon ? '#dfe6f2' : '#e8a33d', moon ? '#ffffff' : '#fbe3ae',
+    moon ? 'moon' : 'spots', Math.sin(state.t * 6) * 0.4,
+    moon ? '#a9b8d4' : '#c47b24');
+  const species = Object.keys(state.log).length;
+  const rows = [
+    ['Days fished', String(state.day)],
+    ['Fish caught', String(state.totalCaught)],
+    ['Species in the log', `${species} of ${SPECIES.length}`],
+    ['Coins earned all time', String(state.totalEarned)],
+    ['Coins in hand', String(state.coins)],
+  ];
+  rows.forEach(([label, value], i) => {
+    const y = 452 + i * 30;
+    text(ctx, label, 470, y, 16, MUTED, 'left', 500);
+    text(ctx, value, 810, y, 16, INK, 'right', 650);
+  });
 }
 
 // ---- entry -------------------------------------------------------------
 
 export function draw(ctx, state) {
+  if (state.shake > 0) {
+    const m = state.shake * 9;
+    ctx.translate(Math.sin(state.t * 61) * m, Math.cos(state.t * 53) * m * 0.7);
+  }
   drawSky(ctx, state);
   drawWater(ctx, state);
   drawPierAndAngler(ctx, state);
@@ -730,6 +906,7 @@ export function draw(ctx, state) {
     drawReelMeters(ctx, state);
     drawCatchCard(ctx, state);
     drawToast(ctx, state);
+    if (state.screen === 'victory') drawVictory(ctx, state);
     if (state.screen === 'dayend' && !state.overlay) drawDayEnd(ctx, state);
     drawOverlay(ctx, state);
   }

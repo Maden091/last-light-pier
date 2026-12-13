@@ -1,7 +1,3 @@
-[![make.fun · best-fishing-game-20261213-1200](https://make.fun/badge/best-fishing-game-20261213-1200.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
-[![rank](https://make.fun/badge/best-fishing-game-20261213-1200/Maden091/last-light-pier/rank.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
-[![reward](https://make.fun/badge/best-fishing-game-20261213-1200/Maden091/last-light-pier/reward.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
-
 # Last Light Pier
 
 [![make.fun bounty](https://img.shields.io/badge/make.fun-best--fishing--game-orange)](https://make.fun/bounty/best-fishing-game-20261213-1200)
@@ -15,9 +11,13 @@ creel, upgrade your gear, and come back tomorrow.
 
 ## How to play
 
-- **Aim** with the mouse or ← →. Where the bobber lands decides what can
-  bite: The Shallows for sprats, Midwater for bream and mullet, The Deep
-  for amberjack — and, at last light, something pale.
+- **Aim** with the mouse or ← →; a dotted arc previews the cast. Where the
+  bobber lands decides what can bite: The Shallows for sprats, Midwater for
+  bream and mullet, The Deep for amberjack. A stock rod only reaches
+  Midwater — the Longer Rod upgrade opens The Deep in stages, and a dashed
+  marker on the water shows where your reach runs out.
+- **Rig depth** (F) is a tactical choice: float the bait for surface
+  feeders, or sink it to the heavy deep fish in the same zone.
 - **Cast** by holding Space or the mouse button to charge, then releasing
   in the green zone. Underpowered casts fall short, overpowered ones sail
   long, so the zone you aimed for is earned, not given.
@@ -26,17 +26,22 @@ creel, upgrade your gear, and come back tomorrow.
   at a nibble spooks the fish and wastes the cast.
 - **Reel** by holding, and **ease off when the fish surges** — the warning
   is telegraphed, the tension meter is honest, and the line snaps if you
-  bully it. Let the progress bar empty and the fish slips away.
+  bully it. Every species fights in its own rhythm: small fish dart in
+  quick bursts, Amberjack lean on the line in one long heavy pull, and the
+  Moonfish surges twice with a breath between. Let the progress bar empty
+  and the fish slips away.
 - **The day** runs 16:00 to 20:00, eight casts (more with a better
-  lantern). The sky, sun and stars track the light; the final two casts
-  are *last light*, the only time the Moonfish feeds.
+  lantern). The sky, sun and stars track the light, lantern light ripples
+  on the water, and from 19:30 a pale glow gathers in The Deep — the
+  Moonfish window.
 - **At dark** the creel is sold item by item — that is what the day was
-  worth — and the pier shop sells a longer rod (wider hook window),
+  worth — and the pier shop sells a longer rod (cast reach into The Deep),
   braided line (more tension), bright bait (rarer fish) and a pier lantern
   (more casts). Four upgrades, three levels each.
-- **Log** (L) records every species caught and its best weight; the eight
-  fish run from a Soggy Boot to the legendary Moonfish. Earn 600 coins or
-  land the Moonfish to become a pier legend, then keep fishing.
+- **Log** (L) records every species caught and its best weight; catch cards
+  call out NEW SPECIES and PERSONAL BEST with a line on where each fish
+  lives. Earn 600 coins or land the Moonfish and the Pier Legend victory
+  screen tallies your run — then Endless Mode keeps the pier open.
 - **Mute** with M. Sound is procedural WebAudio — no audio files.
 
 ## The fish
@@ -77,7 +82,7 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 This copies `game/` and `screenshots/` to `out/` and writes `out/dossier.json`
 via the vendored make.fun library.
 
-Deterministic screenshot states: `?shot=play|title|catch|dayend&seed=1`
+Deterministic screenshot states: `?shot=play|title|cast|catch|dayend&seed=1`
 (see `shots.json`).
 
 ## Structure
@@ -93,5 +98,5 @@ game/src/species.js      fish table, depth zones, catch roll, upgrades
 game/src/audio.js        procedural WebAudio sound effects
 game/src/random.js       seeded RNG
 game/src/shots.js        deterministic screenshot states
-screenshots/             1-play (cover), 2-title, 3-catch, 4-dayend
+screenshots/             1-play (cover), 2-title, 3-cast, 4-catch
 ```

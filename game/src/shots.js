@@ -44,7 +44,17 @@ export function applyShot(state, name, helpers) {
     { species: species('bream'), kg: 0.88, coins: 23 },
   ];
 
-  if (name === 'play') {
+  if (name === 'cast') {
+    // Aiming into The Deep with the cast arc up and the power bar in the
+    // green: the decision moment of every cast.
+    state.castsUsed = 3;
+    state.upgrades.rod = 2;
+    state.phase = 'charge';
+    state.charge = 0.7;
+    state.aimX = 1085;
+    state.depth = 'sink';
+    state.message = 'Release in the green to land in The Deep.';
+  } else if (name === 'play') {
     // Mid-reel in The Deep: line taut, Amberjack thrashing, tension high.
     state.castsUsed = 5;
     state.phase = 'reel';
@@ -52,15 +62,16 @@ export function applyShot(state, name, helpers) {
     state.bobber = { x: 1085, y: 452, landed: true };
     state.reel = {
       progress: 0.46, tension: 0.78, mode: 'warn', modeUntil: 1e9,
-      fishX: 782, fishY: 464, perfect: true, fight: 8, reelClickAt: 0,
+      fishX: 700, fishY: 464, perfect: true, fight: 8, reelClickAt: 0,
     };
     state.message = 'Hooked. Hold to reel, ease off when it surges.';
-    helpers.splash(782, 452, 20);
-    helpers.splash(760, 452, 10);
+    helpers.splash(700, 452, 20);
+    helpers.splash(678, 452, 10);
   } else if (name === 'catch') {
     state.castsUsed = 6;
     state.phase = 'catch';
     state.lastCatch = { species: species('koi'), kg: 2.74, coins: 329 };
+    state.catchFlags = { newSpecies: true, personalBest: false };
     state.creel.push(state.lastCatch);
     state.log.koi = { count: 1, bestKg: 2.74 };
     state.message = 'A Golden Koi. The pier goes quiet.';
