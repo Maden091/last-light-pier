@@ -64,7 +64,7 @@ function text(ctx, str, x, y, size, color = INK, align = 'left', weight = 500) {
 export function buttonRects(state) {
   const rects = [];
   if (state.screen === 'title') {
-    rects.push({ id: 'start', x: 520, y: 560, w: 240, h: 54, label: 'Start fishing' });
+    rects.push({ id: 'start', x: 480, y: 562, w: 320, h: 60, label: 'Start fishing' });
     return rects;
   }
   if (state.screen === 'victory') {
@@ -173,6 +173,33 @@ function drawSky(ctx, state) {
     ctx.fillRect(78, 277, 100, 100);
   }
 
+  // A little sailboat crossing the sun path — one silhouette, lots of story.
+  const boatX = 958 + Math.sin(state.t * 0.07) * 42;
+  const boatY = SURFACE - 6 + Math.sin(state.t * 1.1) * 2;
+  ctx.fillStyle = 'rgba(20, 28, 50, 0.85)';
+  ctx.beginPath();
+  ctx.moveTo(boatX - 34, boatY);
+  ctx.lineTo(boatX + 38, boatY);
+  ctx.lineTo(boatX + 26, boatY + 11);
+  ctx.lineTo(boatX - 22, boatY + 11);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillRect(boatX - 1, boatY - 62, 3, 62);
+  ctx.fillStyle = 'rgba(244, 234, 216, 0.92)';
+  ctx.beginPath();
+  ctx.moveTo(boatX + 4, boatY - 60);
+  ctx.lineTo(boatX + 4, boatY - 4);
+  ctx.lineTo(boatX + 34, boatY - 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 180, 84, 0.95)';
+  ctx.beginPath();
+  ctx.moveTo(boatX - 4, boatY - 54);
+  ctx.lineTo(boatX - 4, boatY - 4);
+  ctx.lineTo(boatX - 28, boatY - 4);
+  ctx.closePath();
+  ctx.fill();
+
   // Gulls heading home.
   ctx.strokeStyle = 'rgba(24, 30, 54, 0.8)';
   ctx.lineWidth = 2;
@@ -228,7 +255,7 @@ function drawWater(ctx, state) {
   // Zone labels ride above the waterline on dark pills, and step aside
   // whenever a modal (title, day end, log, shop) owns the screen.
   if (state.screen === 'play' && !state.overlay &&
-      state.phase !== 'catch' && state.phase !== 'toast') {
+      state.phase !== 'catch' && state.phase !== 'toast' && state.phase !== 'reel') {
     for (const zone of ZONES) {
       // The aim pill already names the targeted zone; don't stack labels.
       if ((state.phase === 'aim' || state.phase === 'charge') &&
@@ -278,6 +305,35 @@ function drawWater(ctx, state) {
       if (x === 430) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
+  }
+
+  // Foreground reeds + rocks frame the water so the lower half is a place,
+  // not a gradient. Sway is slow and small.
+  for (const [rx, n, tall] of [[24, 7, 150], [1218, 8, 175], [1148, 5, 110]]) {
+    for (let i = 0; i < n; i++) {
+      const x = rx + i * 11 - n * 5;
+      const hgt = tall * (0.72 + ((i * 37) % 10) / 28);
+      const sway = Math.sin(state.t * 0.9 + i * 1.3 + rx) * 7;
+      ctx.strokeStyle = i % 3 ? 'rgba(16, 42, 44, 0.9)' : 'rgba(24, 62, 58, 0.9)';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, H + 6);
+      ctx.quadraticCurveTo(x + sway * 0.4, H - hgt * 0.6, x + sway, H - hgt);
+      ctx.stroke();
+      if (i % 3 === 0) {
+        ctx.fillStyle = 'rgba(74, 52, 34, 0.95)';
+        ctx.beginPath();
+        ctx.ellipse(x + sway, H - hgt - 12, 5, 17, sway * 0.02, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.fillStyle = 'rgba(13, 30, 44, 0.95)';
+  for (const [x, y, rx, ry] of [[86, 792, 96, 30], [1196, 796, 120, 34], [640, 806, 190, 22]]) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
   }
 
   // Ripples + splash particles.
@@ -418,6 +474,30 @@ function drawPierAndAngler(ctx, state) {
     drawFishShape(ctx, 178 + i * 9, 398, 30, i % 2 ? 1 : -1, '#5f8696', '#b9ccd2', null, Math.sin(state.t * 6 + i) * 0.4);
   }
 
+  // String lights sagging from the lighthouse side to the lantern post:
+  // the pier feels lived-in, and the bulbs rhyme with the cast arc.
+  ctx.strokeStyle = 'rgba(20, 26, 44, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(128, 330);
+  ctx.quadraticCurveTo(268, 386, 404, 332);
+  ctx.stroke();
+  for (let i = 1; i < 10; i++) {
+    const t = i / 10;
+    const x = (1 - t) * (1 - t) * 128 + 2 * (1 - t) * t * 268 + t * t * 404;
+    const y = (1 - t) * (1 - t) * 330 + 2 * (1 - t) * t * 386 + t * t * 332;
+    const tw = 0.75 + 0.25 * Math.sin(state.t * 3 + i * 1.9);
+    const bg = ctx.createRadialGradient(x, y + 8, 1, x, y + 8, 17);
+    bg.addColorStop(0, `rgba(255, 205, 130, ${0.55 * tw})`);
+    bg.addColorStop(1, 'rgba(255, 205, 130, 0)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(x - 18, y - 10, 36, 36);
+    ctx.fillStyle = '#ffd9a0';
+    ctx.beginPath();
+    ctx.arc(x, y + 8, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   drawAngler(ctx, state);
 }
 
@@ -539,12 +619,22 @@ function drawLineAndBobber(ctx, state) {
       text(ctx, '!', b.x, b.y - 34 + Math.sin(state.t * 14) * 3, 40, AMBER, 'center', 700);
     }
   }
-  // The fish on the end of the line, thrashing at the surface.
+  // The fish on the end of the line: big, airborne in arcs, unmistakably
+  // the star of the screen. Rare fish leap higher.
   if (state.phase === 'reel' && state.reel && state.pending) {
     const sp = state.pending.species;
-    const len = 64 + Math.min(70, state.pending.kg * 12);
-    drawFishShape(ctx, state.reel.fishX, state.reel.fishY, len, -1,
+    const len = 104 + Math.min(96, state.pending.kg * 17);
+    const leap = Math.abs(Math.sin(state.t * 2.6)) * (sp.fight >= 7 ? 88 : 52);
+    const fy = state.reel.fishY - leap;
+    // Foam shadow stays on the water under the leap.
+    ctx.beginPath();
+    ctx.ellipse(state.reel.fishX, SURFACE + 8, len * 0.42, 9, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(238,247,249,0.28)';
+    ctx.fill();
+    drawFishShape(ctx, state.reel.fishX, fy, len, -1,
       sp.body, sp.belly, sp.pattern, Math.sin(state.t * 13) * 0.8, sp.fin);
+    pillText(ctx, `${sp.name} · ${state.pending.kg.toFixed(2)} kg`,
+      state.reel.fishX, fy - len * 0.42 - 16, 16, RARITY[sp.rarity].color, 700);
   }
 }
 
@@ -568,6 +658,19 @@ function drawHud(ctx, state) {
   const creelValue = state.creel.reduce((s, c) => s + c.coins, 0);
   text(ctx, `Creel ${state.creel.length} · ${creelValue}c`, 216 + castsTotal * 17 + 14, 50, 17, MUTED, 'left', 550);
   text(ctx, `${state.coins} coins`, 640, 50, 19, AMBER, 'right', 650);
+  // The goal is always on screen: earn 600 or land the Moonfish.
+  const goalFrac = Math.min(1, (state.totalEarned + creelValue) / 600);
+  panel(ctx, 16, 76, 332, 34, 10);
+  text(ctx, 'Pier Legend', 32, 99, 14, MUTED, 'left', 600);
+  roundRect(ctx, 122, 88, 108, 10, 5);
+  ctx.fillStyle = 'rgba(244,234,216,0.14)';
+  ctx.fill();
+  if (goalFrac > 0) {
+    roundRect(ctx, 122, 88, Math.max(10, 108 * goalFrac), 10, 5);
+    ctx.fillStyle = AMBER;
+    ctx.fill();
+  }
+  text(ctx, `${Math.min(600, state.totalEarned + creelValue)}/600c`, 332, 99, 14, AMBER, 'right', 650);
   if (state.screen === 'play') {
     pillText(ctx, state.depth === 'sink' ? 'Rig: sink (F)' : 'Rig: float (F)',
       1196, 92, 13, MUTED, 600);
@@ -591,7 +694,9 @@ function drawAimAndPower(ctx, state) {
     ctx.ellipse(state.aimX, SURFACE + 6, 34, 10, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    pillText(ctx, zone.name, state.aimX, SURFACE - 52, 15, AMBER, 650);
+    pillText(ctx, zone.name, state.aimX, SURFACE - 52, 16, AMBER, 700);
+    const hint = { shallows: 'sprats · mullet — easy', midwater: 'mackerel · bream — good coin', deep: 'amberjack · Moonfish?!' }[zone.id];
+    pillText(ctx, hint, state.aimX, SURFACE + 42, 13.5, 'rgba(244,234,216,0.9)', 600);
     // Dotted cast arc from the rod tip to the aim point.
     const tip = rodTip(state);
     ctx.fillStyle = 'rgba(255,180,84,0.75)';
@@ -623,10 +728,12 @@ function drawAimAndPower(ctx, state) {
     roundRect(ctx, x, y, w, h, 9);
     ctx.fillStyle = 'rgba(244,234,216,0.14)';
     ctx.fill();
-    ctx.fillStyle = 'rgba(95,199,180,0.55)';
-    ctx.fillRect(x + w * 0.55, y, w * 0.3, h);
-    roundRect(ctx, x, y, w * state.charge, h, 9);
-    ctx.fillStyle = state.charge >= 0.55 && state.charge <= 0.85 ? '#5fc7b4' : AMBER;
+    const opener = state.day === 1 && state.castsUsed === 0;
+    const [g0, g1] = opener ? [0.35, 0.92] : [0.5, 0.88];
+    ctx.fillStyle = 'rgba(95,199,180,0.6)';
+    ctx.fillRect(x + w * g0, y, w * (g1 - g0), h);
+    roundRect(ctx, x, y, Math.max(9, w * state.charge), h, 9);
+    ctx.fillStyle = state.charge >= g0 && state.charge <= g1 ? '#5fc7b4' : AMBER;
     ctx.fill();
   }
 }
@@ -665,16 +772,31 @@ function drawReelMeters(ctx, state) {
       ? 'Again — it surges twice!' : 'It is about to surge…', 640, 148, 21, AMBER, 650);
   }
   if (r.mode === 'surge') pillText(ctx, 'Surge! Ease off!', 640, 148, 24, '#ff8a66', 700);
-  if (r.perfect) pillText(ctx, 'Perfect hook', 640, 190, 15, '#5fc7b4', 650);
+  // Perfect-hook celebration is the floating text; no duplicate pill.
 }
 
 function drawCatchCard(ctx, state) {
   if (state.phase !== 'catch' || !state.lastCatch) return;
   const c = state.lastCatch;
   const sp = c.species;
-  const x = 365, y = 128, w = 550, h = 292;
+  const x = 340, y = 108, w = 600, h = 320;
+  // Pop-in: the card lands like the fish just did.
+  const age = state.frozen ? 1 : Math.min(1, (state.t - (state.catchAt || 0)) / 0.28);
+  const pop = 0.82 + 0.18 * (1 - Math.pow(1 - age, 3)) + Math.sin(age * Math.PI) * 0.03;
+  ctx.save();
+  ctx.translate(640, y + h / 2);
+  ctx.scale(pop, pop);
+  ctx.translate(-640, -(y + h / 2));
   panel(ctx, x, y, w, h, 18);
-  text(ctx, 'Caught', x + w / 2, y + 38, 16, MUTED, 'center', 600);
+  // Rarity ring behind the fish — colour means value at a glance.
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y + 122, 86, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 217, 160, 0.10)';
+  ctx.fill();
+  ctx.strokeStyle = RARITY[sp.rarity].color;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  pillText(ctx, 'CAUGHT!', x + 92, y + 40, 15, AMBER, 700);
   const flags = state.catchFlags || {};
   if (flags.newSpecies) {
     ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
@@ -691,14 +813,15 @@ function drawCatchCard(ctx, state) {
     ctx.fill();
     text(ctx, 'PERSONAL BEST!', x + w - 112, y + 40, 14, '#0c2422', 'center', 700);
   }
-  drawFishShape(ctx, x + w / 2, y + 112, 168, 1, sp.body, sp.belly, sp.pattern,
+  drawFishShape(ctx, x + w / 2, y + 122, 216, 1, sp.body, sp.belly, sp.pattern,
     Math.sin(state.t * 8) * 0.5, sp.fin);
-  text(ctx, sp.name, x + w / 2, y + 184, 32, INK, 'center', 650);
-  text(ctx, `${RARITY[sp.rarity].label} · ${c.kg.toFixed(2)} kg · worth ${c.coins} coins`,
-    x + w / 2, y + 214, 18, RARITY[sp.rarity].color, 'center', 600);
-  if (sp.habitat) text(ctx, sp.habitat, x + w / 2, y + 246, 15, MUTED, 'center', 500);
+  text(ctx, sp.name, x + w / 2, y + 220, 38, INK, 'center', 700);
+  text(ctx, `${RARITY[sp.rarity].label} · ${c.kg.toFixed(2)} kg · +${c.coins} coins`,
+    x + w / 2, y + 252, 20, RARITY[sp.rarity].color, 'center', 650);
+  if (sp.habitat) text(ctx, sp.habitat, x + w / 2, y + 282, 15, MUTED, 'center', 500);
+  ctx.restore();
   pillText(ctx, `${state.creel.length} in the creel — click or press Space`,
-    x + w / 2, y + h + 34, 15, INK, 600);
+    x + w / 2, y + h + 36, 15, INK, 600);
 }
 
 function drawToast(ctx, state) {
@@ -811,45 +934,42 @@ function drawDayEnd(ctx, state) {
 }
 
 function drawTitle(ctx, state) {
-  // Near-opaque modal: nothing behind it bleeds through the text.
-  roundRect(ctx, 320, 96, 640, 452, 20);
-  ctx.fillStyle = 'rgba(12, 18, 32, 0.94)';
-  ctx.fill();
-  ctx.strokeStyle = HAIRLINE;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  text(ctx, 'Last Light Pier', 640, 188, 54, INK, 'center', 700);
-  text(ctx, 'One pier, one rod, and the hour before dark.', 640, 226, 18, MUTED, 'center', 500);
-  const lines = [
-    'Aim with the mouse. Hold to charge, release in the green to cast.',
-    'A stock rod reaches Midwater — a longer rod opens The Deep.',
-    'Press F to float the bait or sink it to the heavy fish.',
-    'When the bobber dives, strike fast. Hold to reel, ease off on surges.',
-    'Sell the creel at dark, upgrade your gear, come back tomorrow.',
-    'After 19:30, something pale moves in The Deep…',
-  ];
-  lines.forEach((line, i) => text(ctx, line, 640, 272 + i * 32, 16.5, INK, 'center', 500));
-  // Keys line with drawn arrow keys, sized to the text.
-  const keysY = 492;
-  text(ctx, 'Keys: Space cast / hook / reel ·', 492, keysY, 14, MUTED, 'right', 500);
-  for (const [cx, dir] of [[512, -1], [540, 1]]) {
-    roundRect(ctx, cx - 11, keysY - 16, 22, 20, 5);
-    ctx.fillStyle = 'rgba(244,234,216,0.12)';
-    ctx.fill();
-    ctx.strokeStyle = HAIRLINE;
-    ctx.stroke();
-    ctx.fillStyle = INK;
+  // Scene-first title: the pier sells itself, three steps teach the loop,
+  // one goal line says why. No wall of text between judge and first cast.
+  const leapY = 408 - Math.abs(Math.sin(state.t * 1.7)) * 66;
+  drawFishShape(ctx, 886, leapY, 172, -1, '#e8a33d', '#fbe3ae', 'spots',
+    Math.sin(state.t * 9) * 0.7, '#c47b24');
+  for (let i = 0; i < 9; i++) {
     ctx.beginPath();
-    ctx.moveTo(cx + dir * 5, keysY - 6);
-    ctx.lineTo(cx - dir * 4, keysY - 11);
-    ctx.lineTo(cx - dir * 4, keysY - 1);
-    ctx.closePath();
+    ctx.ellipse(872 + Math.cos(i * 1.4 + state.t * 2) * (30 + i * 7),
+      SURFACE + 5 + Math.sin(i * 2.1) * 3, 10 + (i % 3) * 5, 3.4, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(238,247,249,0.5)';
     ctx.fill();
   }
-  text(ctx, 'aim · F rig · L log · B shop · M mute', 562, keysY, 14, MUTED, 'left', 500);
+  ctx.save();
+  ctx.shadowColor = 'rgba(10,16,32,0.65)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 4;
+  text(ctx, 'Last Light Pier', 640, 132, 76, INK, 'center', 700);
+  ctx.restore();
+  pillText(ctx, 'Earn 600 coins before dark — or land the Moonfish', 640, 178, 19, AMBER, 650);
+
+  const steps = [
+    ['1  HOLD + RELEASE', 'charge the cast,\nlet go in the green'],
+    ['2  STRIKE ON THE !', 'the bobber dives,\nyou press — fast'],
+    ['3  REEL, THEN EASE', 'hold to reel, let go\nwhen it surges'],
+  ];
+  steps.forEach(([head, body], i) => {
+    const x = 196 + i * 304;
+    panel(ctx, x, 468, 272, 76, 14);
+    text(ctx, head, x + 136, 498, 17, AMBER, 'center', 700);
+    const [l1, l2] = body.split('\n');
+    text(ctx, `${l1} ${l2}`, x + 136, 526, 14.5, INK, 'center', 500);
+  });
+  text(ctx, 'Mouse or Space · F rig depth · L log · B shop · M mute', 640, 648, 14, 'rgba(244,234,216,0.85)', 'center', 550);
   let best = 0;
   try { best = Number(localStorage.getItem('last-light-pier-best') || 0); } catch { best = 0; }
-  if (best > 0) text(ctx, `Best day so far: ${best} coins`, 640, 524, 14, AMBER, 'center', 600);
+  if (best > 0) pillText(ctx, `Best day so far: ${best} coins`, 640, 232, 15, AMBER, 600);
 }
 
 function drawVictory(ctx, state) {
@@ -909,6 +1029,32 @@ export function draw(ctx, state) {
     if (state.screen === 'victory') drawVictory(ctx, state);
     if (state.screen === 'dayend' && !state.overlay) drawDayEnd(ctx, state);
     drawOverlay(ctx, state);
+    // Big coach prompt for the very first cast; then it gets out of the way.
+    if (state.screen === 'play' && state.day === 1 && state.totalCaught === 0 && !state.overlay) {
+      const prompt = state.phase === 'aim' ? 'HOLD anywhere to charge your cast'
+        : state.phase === 'charge' ? 'RELEASE in the green!'
+        : state.phase === 'wait' ? 'Wait for the bobber to dive…'
+        : state.phase === 'bite' ? 'STRIKE!'
+        : state.phase === 'reel' ? 'HOLD to reel — release on SURGE' : null;
+      if (prompt) {
+        const pulse = 1 + Math.sin(state.t * 6) * 0.03;
+        ctx.save();
+        ctx.translate(640, 236);
+        ctx.scale(pulse, pulse);
+        pillText(ctx, prompt, 0, 0, state.phase === 'bite' ? 34 : 24,
+          state.phase === 'bite' ? '#ffd166' : INK, 700);
+        ctx.restore();
+      }
+    }
+  }
+  // Rising reward text.
+  for (const f of state.floaters || []) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, f.life / (f.maxLife * 0.55)));
+    ctx.shadowColor = 'rgba(10,16,32,0.7)';
+    ctx.shadowBlur = 10;
+    text(ctx, f.str, f.x, f.y, f.size, f.color, 'center', 700);
+    ctx.restore();
   }
   drawButtons(ctx, state);
 }

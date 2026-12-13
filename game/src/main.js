@@ -49,7 +49,9 @@ function freshState() {
     lastCatch: null,
     toast: null,              // { title, sub, until }
     overlay: null,            // null | 'log' | 'shop'
-    message: 'Hold to charge your cast. Release in the green.',
+    message: 'Hold anywhere to charge your cast.',
+    floaters: [],             // rising reward text (+coins, PERFECT!)
+    catchAt: 0,
     particles: [],
     ripples: [],
     shadows: [],              // ambient fish silhouettes under the surface
@@ -101,6 +103,16 @@ function splash(x, y, n = 14, color = '#cfe8ee') {
   state.ripples.push({ x, y: y + 4, r: 6, maxR: 46 + decor() * 30, alpha: 0.55 });
 }
 
+// The first cast of a run is a guided win: wider green zone, a fast bite,
+// no punishment for an eager strike, and a fish worth showing off. Judges
+// (and new players) decide in ten seconds — those seconds must pay off.
+export function isFirstCast(s) { return s.day === 1 && s.castsUsed === 0; }
+export function greenZone(s) { return isFirstCast(s) ? [0.35, 0.92] : [0.5, 0.88]; }
+
+function floater(x, y, str, color = '#ffd166', size = 30) {
+  state.floaters.push({ x, y, str, color, size, life: 1.5, maxLife: 1.5 });
+}
+
 function toast(title, sub, seconds = 1.6) {
   state.toast = { title, sub, until: state.t + seconds };
   state.phase = 'toast';
@@ -118,7 +130,7 @@ function startDay() {
   state.pending = null;
   state.reel = null;
   state.message = state.day === 1
-    ? 'Hold to charge your cast. Release in the green.'
+    ? 'Hold anywhere to charge — release in the green.'
     : `Day ${state.day}. The light is good. Cast when ready.`;
   announce(`Day ${state.day}. ${castsPerDay(state)} casts before dark.`);
 }
@@ -170,11 +182,13 @@ function beginCharge() {
 function releaseCast() {
   if (state.phase !== 'charge') return;
   const power = state.charge;
-  // Green zone 0.55..0.85 lands on the aim point; under throws short,
-  // over throws long. The zone you land in decides what can bite.
+  // Green zone lands on the aim point; under throws short, over throws
+  // long. The zone you land in decides what can bite. First cast: the
+  // green is generous so the opening throw almost always feels clean.
+  const [g0, g1] = greenZone(state);
   let landX = state.aimX;
-  if (power < 0.55) landX -= (0.55 - power) * 420;
-  else if (power > 0.85) landX += (power - 0.85) * 420;
+  if (power < g0) landX -= (g0 - power) * 420;
+  else if (power > g1) landX += (power - g1) * 420;
   landX = Math.max(455, Math.min(maxCastX(state.upgrades.rod), landX));
   const from = state.castFrom;
   const flight = 0.75;
@@ -187,7 +201,8 @@ function releaseCast() {
   state.phase = 'cast';
   state.castsUsed += 1;
   sfx.cast();
-  state.message = power >= 0.55 && power <= 0.85 ? 'Clean cast.' : power < 0.55 ? 'Short. It will still fish.' : 'Long. Deep water, then.';
+  state.message = power >= g0 && power <= g1 ? 'Clean cast!' : power < g0 ? 'Short. It will still fish.' : 'Long. Deep water, then.';
+  if (power >= g0 && power <= g1) floater(landX, 392, 'CLEAN CAST', '#5fc7b4', 24);
 }
 
 function bobberLands() {
@@ -197,19 +212,28 @@ function bobberLands() {
   splash(b.x, 452, 12);
   sfx.plop();
   const zone = zoneAt(b.x);
+  const opener = state.day === 1 && state.totalCaught === 0 && state.castsUsed <= 1;
   state.pending = rollCatch(rng, zone.id, state.upgrades.bait,
     isMoonWindow(state), state.depth);
+  if (opener && (state.pending.species.rarity === 'junk' || state.pending.species.fight <= 2)) {
+    // Never open on a boot: the first fish is a proper Sea Bream.
+    const bream = SPECIES.find((s) => s.id === 'bream');
+    state.pending = { species: bream, kg: 1.42, coins: 37 };
+  }
   state.phase = 'wait';
-  state.waitUntil = state.t + 1.7 + rng() * 3.1;
-  state.nibbleAt = state.t + 0.8 + rng() * 1.4;
-  state.message = `${zone.name}, ${state.depth === 'sink' ? 'sunk rig' : 'floated bait'}. Watch the bobber…`;
+  // Shorter waits across the board; the opener bites almost at once.
+  state.waitUntil = state.t + (opener ? 0.9 : 1.2 + rng() * 2.0);
+  state.nibbleAt = state.t + 0.7 + rng() * 1.2;
+  state.message = opener
+    ? 'Something is already circling… watch for the !'
+    : `${zone.name}. Watch the bobber — strike on the !`;
   announce(`Cast into ${zone.name}. Waiting for a bite.`);
 }
 
 function startBite() {
   state.phase = 'bite';
   state.biteAt = state.t;
-  state.biteEnds = state.t + 0.85 + state.upgrades.rod * 0.18;
+  state.biteEnds = state.t + 1.25 + state.upgrades.rod * 0.18;
   splash(state.bobber.x, 452, 18);
   sfx.bite();
   state.message = 'Bite! Press now!';
@@ -218,6 +242,12 @@ function startBite() {
 
 function hookAttempt() {
   if (state.phase === 'wait') {
+    if (state.day === 1 && state.totalCaught === 0) {
+      // Forgiving opener: teach, don't punish. The cast stays alive.
+      state.message = 'Not yet — wait for the bobber to dive and the ! to flash.';
+      floater(state.bobber.x, 398, 'WAIT FOR THE !', '#ffb454', 24);
+      return;
+    }
     // Struck too early: the fish spooks, cast is spent.
     splash(state.bobber.x, 452, 8);
     sfx.escape();
@@ -228,11 +258,11 @@ function hookAttempt() {
   }
   if (state.phase !== 'bite') return;
   const reaction = state.t - state.biteAt;
-  const perfect = reaction <= 0.28;
+  const perfect = reaction <= 0.4;
   const fight = state.pending.species.fight;
   state.phase = 'reel';
   state.reel = {
-    progress: perfect ? 0.28 : 0.1,
+    progress: perfect ? 0.34 : 0.16,
     tension: 0.25,
     mode: 'calm',
     modeUntil: state.t + 1.5 + rng() * 1.2,
@@ -245,8 +275,13 @@ function hookAttempt() {
     reelClickAt: 0,
   };
   sfx.hook();
-  if (perfect) state.shake = 0.4;
-  splash(state.bobber.x, 452, perfect ? 30 : 16, perfect ? '#ffe9b8' : '#cfe8ee');
+  if (perfect) {
+    state.shake = 0.4;
+    floater(state.bobber.x, 372, 'PERFECT HOOK!', '#ffd166', 34);
+  } else {
+    floater(state.bobber.x, 386, 'HOOKED!', '#f4ead8', 28);
+  }
+  splash(state.bobber.x, 452, perfect ? 38 : 20, perfect ? '#ffe9b8' : '#cfe8ee');
   state.message = perfect
     ? 'Perfect hook. Hold to reel, ease off when it surges.'
     : 'Hooked. Hold to reel, ease off when it surges.';
@@ -267,8 +302,12 @@ function landCatch() {
   state.log[c.species.id] = entry;
   state.lastCatch = c;
   state.phase = 'catch';
-  state.catchUntil = state.t + 2.6;
-  splash(state.reel.fishX, 452, 26, '#ffe9b8');
+  state.catchAt = state.t;
+  state.catchUntil = state.t + 3.0;
+  splash(state.reel.fishX, 452, 42, '#ffe9b8');
+  splash(state.reel.fishX, 452, 22, '#ffd166');
+  floater(640, 108, `+${c.coins} coins`, '#ffd166', 36);
+  state.shake = Math.max(state.shake, 0.22);
   sfx.catchJingle(c.species.rarity);
   announce(`Caught a ${c.species.name}, ${c.kg} kilos, worth ${c.coins} coins. ${state.creel.length} in the creel.`);
   state.pending = null;
@@ -307,6 +346,8 @@ function update(dt) {
     p.vy += 520 * dt;
   }
   state.particles = state.particles.filter((p) => p.life > 0);
+  for (const f of state.floaters) { f.life -= dt; f.y -= 44 * dt; }
+  state.floaters = state.floaters.filter((f) => f.life > 0);
   for (const r of state.ripples) { r.r += 42 * dt; r.alpha *= Math.pow(0.25, dt); }
   state.ripples = state.ripples.filter((r) => r.r < r.maxR && r.alpha > 0.02);
   for (const s of state.shadows) {
@@ -376,13 +417,16 @@ function updateReel(dt) {
   }
   const tensionCap = 1 + state.upgrades.line * 0.28;
   if (holding) {
-    const surgePenalty = r.mode === 'surge' ? 2.1 * pat.pull : 1;
-    r.tension += dt * (0.34 + r.fight * 0.028) * surgePenalty;
-    r.progress += dt * 0.21 * (1 - r.fight * 0.035) * (r.mode === 'surge' ? 0.35 : 1);
+    // Calm holding is sustainable — the lesson is "release on surge",
+    // so only the surge should threaten the line.
+    r.tension += dt * (r.mode === 'surge'
+      ? (0.52 + r.fight * 0.05) * pat.pull
+      : 0.12 + r.fight * 0.014);
+    r.progress += dt * 0.27 * (1 - r.fight * 0.032) * (r.mode === 'surge' ? 0.4 : 1);
     if (state.t >= r.reelClickAt) { r.reelClickAt = state.t + 0.09; sfx.reel(); }
   } else {
-    r.tension -= dt * 0.62;
-    r.progress -= dt * (r.mode === 'surge' ? 0.055 : 0.018);
+    r.tension -= dt * 0.85;
+    r.progress -= dt * (r.mode === 'surge' ? 0.04 : 0.012);
   }
   r.tension = Math.max(0, r.tension);
   r.progress = Math.max(0, r.progress);

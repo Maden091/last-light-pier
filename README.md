@@ -1,15 +1,14 @@
-[![make.fun · best-fishing-game-20261213-1200](https://make.fun/badge/best-fishing-game-20261213-1200.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
-[![rank](https://make.fun/badge/best-fishing-game-20261213-1200/Maden091/last-light-pier/rank.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
-[![reward](https://make.fun/badge/best-fishing-game-20261213-1200/Maden091/last-light-pier/reward.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
-
 # Last Light Pier
 
 [![make.fun bounty](https://img.shields.io/badge/make.fun-best--fishing--game-orange)](https://make.fun/bounty/best-fishing-game-20261213-1200)
 
 A dusk fishing game for the [make.fun "best fishing game" bounty](https://make.fun/bounty/best-fishing-game-20261213-1200).
-One pier, one rod, and the hour before dark. Cast into three depth zones,
-strike when the bobber dives, and reel against the surge — then sell the
-creel, upgrade your gear, and come back tomorrow.
+One pier, one rod, and the hour before dark. **Hold, release in the green,
+strike on the !, reel — then ease off when it surges.** Earn 600 coins
+before dark (the Pier Legend bar tracks it) or land the Moonfish in The
+Deep at last light. Sell the creel, upgrade your gear, come back tomorrow.
+Your first cast is coached on screen and bites fast, so you are holding a
+fish inside ten seconds.
 
 ![Last Light Pier gameplay](screenshots/1-play.jpg)
 

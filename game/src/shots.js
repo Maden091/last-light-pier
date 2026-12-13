@@ -55,18 +55,21 @@ export function applyShot(state, name, helpers) {
     state.depth = 'sink';
     state.message = 'Release in the green to land in The Deep.';
   } else if (name === 'play') {
-    // Mid-reel in The Deep: line taut, Amberjack thrashing, tension high.
+    // Cover moment: a Golden Koi airborne on a taut line at sunset —
+    // the best second of the game, not a meter-reading exercise.
     state.castsUsed = 5;
     state.phase = 'reel';
-    state.pending = { species: species('amberjack'), kg: 4.6, coins: 202 };
+    state.pending = { species: species('koi'), kg: 2.74, coins: 329 };
     state.bobber = { x: 1085, y: 452, landed: true };
     state.reel = {
-      progress: 0.46, tension: 0.78, mode: 'warn', modeUntil: 1e9,
-      fishX: 700, fishY: 464, perfect: true, fight: 8, reelClickAt: 0,
+      progress: 0.52, tension: 0.6, mode: 'calm', modeUntil: 1e9,
+      fishX: 770, fishY: 464, perfect: true, fight: 7, reelClickAt: 0,
     };
-    state.message = 'Hooked. Hold to reel, ease off when it surges.';
-    helpers.splash(700, 452, 20);
-    helpers.splash(678, 452, 10);
+    state.message = 'Golden Koi on the line! Hold to reel, ease off on surges.';
+    state.floaters = [{ x: 640, y: 238, str: 'PERFECT HOOK!', color: '#ffd166', size: 36, life: 1.5, maxLife: 1.5 }];
+    helpers.splash(770, 452, 30, '#ffe9b8');
+    helpers.splash(730, 452, 16);
+    helpers.splash(812, 452, 14, '#ffd166');
   } else if (name === 'catch') {
     state.castsUsed = 6;
     state.phase = 'catch';
