@@ -1,1 +1,1 @@
-{"description":"Last Light Pier — a dusk fishing game for the make.fun best-fishing-game bounty","engines":{"node":">=22"},"license":"MIT","name":"last-light-pier","private":true,"type":"module","version":"1.0.0"}
+{"description":"Last Light Pier — fill tonight's dock order before dark. A dusk fishing game for the make.fun best-fishing-game bounty","engines":{"node":">=22"},"license":"MIT","name":"last-light-pier","private":true,"type":"module","version":"3.0.0"}
