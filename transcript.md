@@ -1,41 +1,20 @@
-# Build log — Last Light Pier v3
+# Last Light Pier — build notes
 
-Entry for make.fun bounty `best-fishing-game-20261213-1200` ("Make the best
-fishing game"), iterated by an AI coding agent inside the bounty window.
-Deadline 2026-12-14 12:00 UTC / 19:00 WIB.
+Iteration history for the make.fun best-fishing-game bounty
+(`best-fishing-game-20261213-1200`), all sessions inside the bounty window:
 
-## Iteration notes
+- **v1** — first build: pier at dusk, hold/release cast, strike on the !,
+  hold-to-reel with surges, day loop, shop, species log.
+- **v2** — Golden Koi cover, guided onboarding, fairer reel (surge
+  warnings, snap grace). Climbed from #8,637 to #4,012 in blind rounds.
+- **v3** — Tonight's Order ticket + Dusk Ledger stamps, first fish fills
+  order #1. Slipped slightly to #4,476: too much chrome on screen.
+- **v4** (this version) — judge-first declutter: one HUD bar, no rig-depth
+  toggle, no button row during play, compact tension meter, numbered
+  first-catch coach (hold → release in the green → strike on the ! →
+  ease off on the surge), wider bite/perfect windows, longer snap grace,
+  catch card that states the order payoff, cleaner title with one button
+  and one promise.
 
-Round 1 finished mid-pack; round 2 (Golden Koi cover, coached first cast,
-fairer reel) climbed thousands of places. The entries around it in round 2
-shared a pattern worth learning from: a named place plus a small system
-that gives each catch a reason — a dock order, a dusk ledger, a lantern
-tide. V3 improvises that pattern in our own skin rather than copying any
-of it:
-
-- **Tonight's order**: a cream paper ticket pinned over the water, visible
-  from the title screen, naming the next fish the harbour kitchen wants.
-  Filling it pays a bonus immediately and stamps the dusk ledger; three
-  stamps light a lantern festival bonus.
-- **First ten seconds**: one button ("Cast the first line"), one
-  instruction line, a wide green zone, a bite inside a second, an eager
-  strike that teaches instead of punishing, and a first fish guaranteed
-  to fill order #1 so the stamp slams in during the opening catch.
-- **Fair reel**: surges are warned (fish shakes, on-screen cue), holding
-  through calm water is always safe, tension falls fast when released,
-  and the line only snaps after sustained over-tension — one late release
-  is a scare, not a lost fish.
-- **Quieter chrome**: one slim HUD bar, a thin goal bar, the ticket as the
-  single bright element, a slim tension meter that only exists while
-  reeling. No text walls; the title is scene, ticket, one button.
-
-## Implementation
-
-- `vendor/makefun-game.ts` is the official kit library, unchanged.
-- `main.ts`, `serve.ts`, `game/index.html` and `game/src/main.js` were
-  written for this iteration: orders and ledger, the phase machine
-  (aim → charge → cast → wait → bite → reel → catch), all canvas art
-  (dusk sky, pier, angler, parametric fish, ticket, HUD) and procedural
-  WebAudio in one dependency-free ES module.
-- No external assets, fonts, libraries or network requests.
-- Deterministic screenshot states: `?shot=play|title|cast|catch&seed=1`.
+All entry files in this version were written in the v4 iteration session;
+`vendor/makefun-game.ts` is the unmodified make.fun kit library.

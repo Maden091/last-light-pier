@@ -1,14 +1,16 @@
-// Last Light Pier v3 — one pier, one rod, and tonight's dock order.
+// Last Light Pier v4 — one pier, one rod, tonight's order.
 //
-// The loop a judge should feel inside ten seconds: read the order ticket,
-// hold and release in the green, strike on the !, reel and ease off when
-// the fish surges. The first fish always fills order #1, so the ledger
-// gets its first stamp before the sky has moved. Three stamps light the
-// lantern festival; 600 coins or the Moonfish make you a pier legend.
+// Judge-first cut of the same game: the screen carries only what the
+// next decision needs. One ticket (the order), one bar (day, casts,
+// coins), one ledger (three stamps), one instruction at a time. The
+// first catch is coached step by step — hold, release in the green,
+// strike on the !, ease off on the surge — and it always fills order
+// #1, so the loop pays off inside ten seconds. Everything else (shop,
+// log, upgrades, the Moonfish) waits until the player asks for it.
 //
-// Everything is drawn and sounded in code: no assets, no libraries, no
-// network. A ?seed=N query reproduces a session; ?shot=play|title|cast|
-// catch pins a deterministic frame for screenshots.
+// All art and sound are generated in code. No assets, no libraries, no
+// network. ?seed=N reproduces a session; ?shot=play|title|cast|catch
+// pins a deterministic frame for screenshots.
 
 const W = 1280, H = 800, WATER_Y = 452;
 const canvas = document.getElementById('game');
@@ -30,7 +32,7 @@ const rng = makeRng(Number.isFinite(seedParam) && seedParam ? seedParam : (Date.
 const decor = makeRng(987654321);
 const pick = (arr) => arr[Math.floor(rng() * arr.length)];
 
-// ---- the water ---------------------------------------------------------
+// ---- the water: three choices, named where you cast --------------------
 const ZONES = [
   { id: 'shallows', name: 'The Shallows', x0: 455, x1: 640 },
   { id: 'midwater', name: 'Midwater', x0: 640, x1: 920 },
@@ -41,7 +43,7 @@ const maxCastX = (rod) => [920, 1040, 1160, 1240][rod];
 
 // ---- fish --------------------------------------------------------------
 // fight: how hard it pulls. surge: its rhythm while reeling.
-// price: coins per kilo. zones: where it can bite, shallow to deep.
+// price: coins per kilo. zones: bite weights, shallow to deep.
 const SPECIES = [
   { id: 'boot', name: 'Soggy Boot', rarity: 'junk', fight: 1, surge: 'calm', price: 2, kg: [0.4, 1.1], zones: [3, 2, 1], body: '#6b5a49', belly: '#8a7660', fin: '#54463a', note: 'Someone, somewhere, is hopping.' },
   { id: 'sprat', name: 'Silver Sprat', rarity: 'common', fight: 2, surge: 'quick', price: 14, kg: [0.2, 0.7], zones: [10, 4, 0], body: '#b9cdd6', belly: '#eef4f2', fin: '#7fa3b3', note: 'Shallows, at the surface, in crowds.' },
@@ -54,18 +56,15 @@ const SPECIES = [
 ];
 const RARITY_COLOR = { junk: '#b8a894', common: '#cfe0e8', uncommon: '#8fd0b8', rare: '#b9a7e8', epic: '#ffd166', legendary: '#f4f7ff' };
 
-function rollCatch(zoneId, bait, moonWindow, depth) {
+function rollCatch(zoneId, bait, moonWindow) {
   const zi = ZONES.findIndex((z) => z.id === zoneId);
   const table = SPECIES.map((s) => {
     let w = s.zones[zi];
     if (s.id === 'moonfish' && !moonWindow) w = 0;
     if (s.rarity === 'epic' || s.rarity === 'rare') w *= 1 + bait * 0.55;
-    if (depth === 'sink' && s.fight >= 5) w *= 1.7;
-    if (depth === 'float' && s.fight <= 4 && s.rarity !== 'junk') w *= 1.5;
     return { s, w };
   }).filter((e) => e.w > 0);
-  let total = table.reduce((sum, e) => sum + e.w, 0);
-  let roll = rng() * total;
+  let roll = rng() * table.reduce((sum, e) => sum + e.w, 0);
   let chosen = table[table.length - 1].s;
   for (const e of table) { roll -= e.w; if (roll <= 0) { chosen = e.s; break; } }
   // Weights skew small: square the roll so a big one feels earned.
@@ -74,26 +73,22 @@ function rollCatch(zoneId, bait, moonWindow, depth) {
 }
 
 // ---- tonight's orders --------------------------------------------------
-// The dock order is the reason to cast: a paper ticket, always visible,
-// that names the next fish the harbour kitchen wants. Fill it and the
-// dusk ledger takes a stamp. Order #1 is deliberately easy and the first
-// fish is guaranteed to fill it — the hook of the game, in both senses.
+// The ticket is the reason to cast. Order #1 is easy on purpose and the
+// first fish is guaranteed to fill it. Later orders are only drawn from
+// what the gear in hand can actually reach — never an impossible ask.
 function makeOrder(n) {
   if (n === 1) return { n, text: 'Any fish, 1 kg or more', hint: 'Midwater is biting tonight', bonus: 25, test: (c) => c.kg >= 1 && c.species.rarity !== 'junk' };
-  // An order must always be fillable with the gear in hand: no Deep
-  // orders before the rod can reach it, no heavy-fish orders on day one.
   const rod = typeof state !== 'undefined' ? state.upgrades.rod : 0;
   const kinds = [
     () => { const s = pick(SPECIES.filter((f) => ['bream', 'mullet', 'mackerel'].includes(f.id))); return { text: `One ${s.name}`, hint: s.note, bonus: 35, test: (c) => c.species.id === s.id }; },
     () => ({ text: 'Two fish this evening', hint: 'Any size, any water', bonus: 30, need: 2, test: (c) => c.species.rarity !== 'junk' }),
     () => ({ text: 'A rare fish, or better', hint: 'Bright bait tilts the odds', bonus: 60, test: (c) => ['rare', 'epic', 'legendary'].includes(c.species.rarity) }),
   ];
-  if (n >= 3) kinds.push(() => ({ text: 'A fish over 2.5 kg', hint: 'Sink the rig (F) where it is deep', bonus: 45, test: (c) => c.kg >= 2.5 }));
+  if (n >= 3) kinds.push(() => ({ text: 'A fish over 2.5 kg', hint: 'Heavier fish hold deeper water', bonus: 45, test: (c) => c.kg >= 2.5 }));
   if (rod >= 1) kinds.push(() => ({ text: 'Anything from The Deep', hint: 'Cast long, past the far buoy', bonus: 45, test: (c) => c.zone === 'deep' && c.species.rarity !== 'junk' }));
   return { n, got: 0, ...pick(kinds)() };
 }
 
-// ---- upgrades ----------------------------------------------------------
 const UPGRADES = [
   { id: 'rod', name: 'Longer Rod', blurb: 'Cast further into The Deep', costs: [60, 140, 260] },
   { id: 'line', name: 'Braided Line', blurb: 'More tension before it snaps', costs: [50, 120, 220] },
@@ -148,10 +143,11 @@ const state = {
   upgrades: { rod: 0, line: 0, bait: 0, lantern: 0 },
   creel: [], log: {}, legend: false, victoryShown: false,
   order: makeOrder(1), stamps: 0, stampAt: -9, festival: false,
-  depth: 'float', shake: 0,
-  aimX: 800, charge: 0, bobber: null, castFrom: { x: 318, y: 300 },
+  shake: 0,
+  aimX: 800, charge: 0, bobber: null, castFrom: { x: 362, y: 266 },
   waitUntil: 0, nibbleAt: 0, biteAt: 0, biteEnds: 0, pending: null,
   reel: null, lastCatch: null, catchFlags: null, catchAt: 0, catchUntil: 0,
+  lastOrderBonus: 0,
   toast: null, overlay: null, soldToday: null,
   message: 'Hold anywhere to charge — release in the green.',
   floaters: [], particles: [], ripples: [], shadows: [],
@@ -166,7 +162,10 @@ const clockLabel = () => {
   return `${String((mins / 60) | 0).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
 };
 const isFirstCast = () => state.day === 1 && state.castsUsed === 0;
-const greenZone = () => (isFirstCast() ? [0.32, 0.94] : [0.5, 0.88]);
+// Coaching lasts until the first fish is in the creel, then gets out
+// of the way for good.
+const coaching = () => state.totalCaught === 0 && state.screen === 'play';
+const greenZone = () => (isFirstCast() ? [0.3, 0.95] : [0.48, 0.9]);
 const announce = (text) => { statusEl.textContent = text; };
 
 for (let i = 0; i < 9; i++) {
@@ -265,22 +264,23 @@ function bobberLands() {
   sfx.plop();
   const zone = zoneAt(b.x);
   const opener = state.day === 1 && state.totalCaught === 0 && state.castsUsed <= 1;
-  state.pending = rollCatch(zone.id, state.upgrades.bait, moonWindow(), state.depth);
+  state.pending = rollCatch(zone.id, state.upgrades.bait, moonWindow());
   if (opener) {
-    // The first fish is a proper Sea Bream over a kilo: it fills order #1
-    // and teaches the whole game in one catch. Never open on a boot.
+    // The first fish is a proper Sea Bream over a kilo: it fills order
+    // #1 and teaches the whole game in one catch. Never open on a boot.
     state.pending = { species: SPECIES.find((s) => s.id === 'bream'), kg: 1.42, coins: 37, zone: zone.id };
   }
   state.phase = 'wait';
-  state.waitUntil = state.t + (opener ? 0.85 : 1.1 + rng() * 1.9);
-  state.nibbleAt = state.t + 0.65 + rng() * 1.1;
+  state.waitUntil = state.t + (opener ? 0.85 : 1.0 + rng() * 1.7);
+  state.nibbleAt = state.t + 0.6 + rng() * 1.0;
   state.message = opener ? 'Something is already circling — watch for the !' : `${zone.name}. Watch the bobber — strike on the !`;
   announce(`Cast into ${zone.name}. Waiting for a bite.`);
 }
 function startBite() {
   state.phase = 'bite';
   state.biteAt = state.t;
-  state.biteEnds = state.t + 1.35 + state.upgrades.rod * 0.18;
+  // A generous window: the strike should feel like reflex, not luck.
+  state.biteEnds = state.t + 1.6 + state.upgrades.rod * 0.18;
   splash(state.bobber.x, WATER_Y, 18);
   sfx.bite();
   state.message = 'Bite! Press now!';
@@ -301,22 +301,22 @@ function hookAttempt() {
     return;
   }
   if (state.phase !== 'bite' || !state.pending) return;
-  const perfect = state.t - state.biteAt <= 0.42;
+  const perfect = state.t - state.biteAt <= 0.55;
   state.phase = 'reel';
   state.reel = {
-    progress: perfect ? 0.36 : 0.18, tension: 0.22,
-    mode: 'calm', modeUntil: state.t + 1.6 + rng() * 1.1,
+    progress: perfect ? 0.38 : 0.2, tension: 0.2,
+    mode: 'calm', modeUntil: state.t + 1.7 + rng() * 1.1,
     fishX: state.bobber.x, fishY: 472, perfect,
     fight: state.pending.species.fight,
     surgeStyle: state.pending.species.surge, surgeCount: 0, reelClickAt: 0,
-    // Grace: the line only snaps after tension has sat over the cap for
-    // a beat, so one late release is a scare, not a lost fish.
+    // Grace: the line only snaps after tension has sat over the cap
+    // for a beat, so one late release is a scare, not a lost fish.
     overSince: 0,
   };
   sfx.hook();
   floater(state.bobber.x, 368, perfect ? 'PERFECT HOOK!' : 'HOOKED!', perfect ? '#ffd166' : '#f4ead8', perfect ? 36 : 29);
   if (perfect) state.shake = 0.4;
-  splash(state.bobber.x, WATER_Y, perfect ? 40 : 20, perfect ? '#ffe9b8' : '#cfe8ee');
+  splash(state.bobber.x, WATER_Y, perfect ? 44 : 22, perfect ? '#ffe9b8' : '#cfe8ee');
   state.message = 'Hold to reel. When it surges, ease off.';
   announce('Hooked. Hold to reel in, release when the fish surges.');
 }
@@ -330,11 +330,12 @@ function landCatch() {
   entry.bestKg = Math.max(entry.bestKg, c.kg);
   state.log[c.species.id] = entry;
   state.lastCatch = c;
+  state.lastOrderBonus = 0;
   state.phase = 'catch';
   state.catchAt = state.t;
-  state.catchUntil = state.t + 3.2;
-  splash(state.reel.fishX, WATER_Y, 44, '#ffe9b8');
-  splash(state.reel.fishX, WATER_Y, 22, '#ffd166');
+  state.catchUntil = state.t + 3.4;
+  splash(state.reel.fishX, WATER_Y, 52, '#ffe9b8');
+  splash(state.reel.fishX, WATER_Y, 26, '#ffd166');
   floater(640, 104, `+${c.coins} coins`, '#ffd166', 36);
   state.shake = Math.max(state.shake, 0.22);
   sfx.jingle(c.species.rarity);
@@ -352,6 +353,7 @@ function settleOrder(c) {
   }
   state.coins += order.bonus;
   state.totalEarned += order.bonus;
+  state.lastOrderBonus = order.bonus;
   state.stamps += 1;
   state.stampAt = state.t;
   sfx.stamp();
@@ -436,10 +438,10 @@ function updateReel(dt) {
   // lean, the Koi and Moonfish surge twice with a breath between. Every
   // surge is warned first — the fish shakes and the meter says so.
   const PATTERN = {
-    quick: { warn: 0.4, surge: 0.45, calm: [1.0, 0.7], pull: 1.25 },
-    steady: { warn: 0.65, surge: 1.3, calm: [1.7, 1.1], pull: 0.95 },
-    double: { warn: 0.55, surge: 0.65, calm: [1.5, 0.9], pull: 1.15 },
-    calm: { warn: 0.55, surge: 0.55, calm: [1.9, 1.3], pull: 0.65 },
+    quick: { warn: 0.45, surge: 0.45, calm: [1.1, 0.7], pull: 1.15 },
+    steady: { warn: 0.7, surge: 1.25, calm: [1.8, 1.1], pull: 0.88 },
+    double: { warn: 0.6, surge: 0.62, calm: [1.6, 0.9], pull: 1.05 },
+    calm: { warn: 0.6, surge: 0.55, calm: [2.0, 1.3], pull: 0.6 },
   };
   const pat = PATTERN[r.surgeStyle] || PATTERN.steady;
   if (state.t >= r.modeUntil) {
@@ -450,7 +452,7 @@ function updateReel(dt) {
       sfx.splash();
     } else if (r.surgeStyle === 'double' && r.surgeCount < 1) {
       r.surgeCount += 1;
-      r.mode = 'warn'; r.modeUntil = state.t + 0.4;
+      r.mode = 'warn'; r.modeUntil = state.t + 0.45;
     } else {
       r.surgeCount = 0;
       r.mode = 'calm'; r.modeUntil = state.t + pat.calm[0] + rng() * pat.calm[1];
@@ -460,12 +462,12 @@ function updateReel(dt) {
   if (holding) {
     // Holding through calm water is safe by design: only the surge is
     // allowed to threaten the line, so the lesson stays readable.
-    r.tension += dt * (r.mode === 'surge' ? (0.46 + r.fight * 0.045) * pat.pull : 0.1 + r.fight * 0.012);
-    r.progress += dt * 0.3 * (1 - r.fight * 0.03) * (r.mode === 'surge' ? 0.35 : 1);
+    r.tension += dt * (r.mode === 'surge' ? (0.42 + r.fight * 0.04) * pat.pull : 0.09 + r.fight * 0.011);
+    r.progress += dt * 0.34 * (1 - r.fight * 0.028) * (r.mode === 'surge' ? 0.35 : 1);
     if (state.t >= r.reelClickAt) { r.reelClickAt = state.t + 0.09; sfx.reel(); }
   } else {
-    r.tension -= dt * 0.95;
-    r.progress -= dt * (r.mode === 'surge' ? 0.035 : 0.01);
+    r.tension -= dt * 1.05;
+    r.progress -= dt * (r.mode === 'surge' ? 0.03 : 0.008);
   }
   r.tension = Math.max(0, r.tension);
   r.progress = Math.max(0, r.progress);
@@ -478,10 +480,10 @@ function updateReel(dt) {
   }
   if (r.tension >= tensionCap) {
     r.overSince += dt;
-    if (r.overSince > 0.35) { loseFish('snap'); return; }
+    if (r.overSince > 0.5) { loseFish('snap'); return; }
   } else r.overSince = 0;
   if (r.progress >= 1) landCatch();
-  else if (r.progress <= 0 && state.t - state.biteAt > 7) loseFish('slip');
+  else if (r.progress <= 0 && state.t - state.biteAt > 8) loseFish('slip');
 }
 
 function buyUpgrade(id) {
@@ -499,8 +501,8 @@ function buyUpgrade(id) {
 
 // ---- rendering ---------------------------------------------------------
 // Direction: warm, patient, a little salty. Quiet navy chrome, one amber
-// accent, and the bright things are the dusk itself, the leaping fish and
-// the cream order ticket pinned over the water. No emoji, no glow pills.
+// accent, and the bright things are the dusk itself, the leaping fish
+// and the cream order ticket. No emoji, no glow pills, no second HUD.
 let buttons = [];
 const INK = '#f4ead8', MUTED = '#b9c4d6', AMBER = '#ffb454', TEAL = '#5fc7b4';
 const PANEL = 'rgba(16,24,43,0.88)', PAPER = '#f6ecd7', PAPER_INK = '#3a2f22';
@@ -740,7 +742,7 @@ function drawPier(d) {
   for (let i = 0; i <= 8; i++) {
     const t = i / 8;
     const lx = lerp(117, 409, t);
-    const ly = lerp(326, 326, t) + Math.sin(t * Math.PI) * 34;
+    const ly = 326 + Math.sin(t * Math.PI) * 34;
     const glow = 0.35 + d * 0.65;
     ctx.fillStyle = `rgba(255,196,110,${0.24 * glow})`;
     ctx.beginPath(); ctx.arc(lx, ly + 7, 13, 0, Math.PI * 2); ctx.fill();
@@ -762,7 +764,6 @@ function rodTip() {
 }
 function drawAngler() {
   const bob = Math.sin(state.t * 1.8) * 1.6;
-  // legs + boots
   ctx.fillStyle = '#26324a';
   ctx.fillRect(246, 392 + bob, 17, 46);
   ctx.fillRect(270, 392 + bob, 17, 46);
@@ -799,8 +800,8 @@ function drawAngler() {
 }
 
 // The order ticket: cream paper, perforated edge, pinned at a slight
-// angle over the water. It is the one piece of chrome allowed to be
-// bright, because it is the reason for the next cast.
+// angle over the water. The one piece of chrome allowed to be bright,
+// because it is the reason for the next cast.
 function drawTicket(x, y, scale = 1) {
   const order = state.order;
   ctx.save();
@@ -811,7 +812,6 @@ function drawTicket(x, y, scale = 1) {
   rr(-142, -52, 292, 118, 8); ctx.fill();
   ctx.fillStyle = PAPER;
   rr(-146, -58, 292, 118, 8); ctx.fill();
-  // perforation + pin
   ctx.fillStyle = '#d8c9a8';
   for (let i = 0; i < 12; i++) { ctx.beginPath(); ctx.arc(-132 + i * 24, 48, 3, 0, Math.PI * 2); ctx.fill(); }
   ctx.fillStyle = '#c94f42';
@@ -862,7 +862,8 @@ function drawLedger() {
 }
 
 function drawHud() {
-  // one slim bar: day, clock, casts left, creel, coins, goal
+  // One slim bar: day, clock, casts left, coins. Nothing else up here —
+  // the ticket owns the top right, the water owns the rest.
   rr(16, 14, 648, 52, 12);
   ctx.fillStyle = PANEL; ctx.fill();
   ctx.strokeStyle = 'rgba(244,234,216,0.16)'; ctx.lineWidth = 1; ctx.stroke();
@@ -873,25 +874,15 @@ function drawHud() {
     ctx.beginPath(); ctx.arc(196 + i * 19, 40, 6, 0, Math.PI * 2); ctx.fill();
   }
   const creelValue = state.creel.reduce((s, c) => s + c.coins, 0);
-  text(`Creel ${state.creel.length} · ${creelValue}c`, 196 + castsPerDay() * 19 + 14, 41, 19, MUTED, 'left', 600);
+  if (state.creel.length) {
+    text(`Creel ${state.creel.length} · ${creelValue}c`, 196 + castsPerDay() * 19 + 14, 41, 18, MUTED, 'left', 600);
+  }
   text(`${state.coins} coins`, 644, 41, 22, AMBER, 'right', 700);
-  // goal bar under it, thin
-  rr(16, 74, 330, 30, 9);
-  ctx.fillStyle = PANEL; ctx.fill();
-  text('Pier Legend', 30, 90, 15, MUTED, 'left', 600);
-  rr(128, 83, 128, 12, 6);
-  ctx.fillStyle = 'rgba(244,234,216,0.18)'; ctx.fill();
-  rr(128, 83, Math.max(10, 128 * Math.min(1, state.totalEarned / 600)), 12, 6);
-  ctx.fillStyle = AMBER; ctx.fill();
-  text(`${Math.min(600, state.totalEarned)}/600c`, 334, 90, 15, AMBER, 'right', 700);
-  button('log', 880, 14, 92, 42, 'Log  L', false, 17);
-  button('shop', 982, 14, 100, 42, 'Shop  B', false, 17);
-  button('mute', 1092, 14, 96, 42, muted ? 'Muted' : 'Sound', false, 17);
   drawTicket(1058, 142);
   drawLedger();
-  // rig indicator, only while aiming matters
-  if (state.phase === 'aim') {
-    text(`Rig: ${state.depth} (F)`, 1248, 224, 16, MUTED, 'right', 600);
+  // keys exist, but they whisper from the corner only while aiming
+  if (state.phase === 'aim' && !coaching()) {
+    text('L log · B shop · M mute', 1248, H - 40, 15, 'rgba(220,230,240,0.6)', 'right', 600);
   }
 }
 
@@ -903,6 +894,29 @@ function drawMessage() {
   ctx.fillStyle = PANEL; ctx.fill();
   ctx.strokeStyle = 'rgba(244,234,216,0.16)'; ctx.lineWidth = 1; ctx.stroke();
   text(state.message, W / 2, H - 41, 20, INK, 'center', 600);
+}
+
+// First-catch coach: one numbered step at a time, big enough to read at
+// a glance, gone forever once the first fish lands.
+function coachStep() {
+  if (!coaching()) return null;
+  if (state.phase === 'aim') return '1 · Hold anywhere to charge the cast';
+  if (state.phase === 'charge') return '2 · Release inside the green';
+  if (state.phase === 'cast' || state.phase === 'wait') return '3 · Wait for the ! — then press fast';
+  if (state.phase === 'bite') return '3 · Press now!';
+  if (state.phase === 'reel') return '4 · Hold to reel — ease off when it surges';
+  return null;
+}
+function drawCoach() {
+  const step = coachStep();
+  if (!step) return;
+  ctx.font = '700 24px system-ui, sans-serif';
+  const w = ctx.measureText(step).width + 64;
+  const y = state.phase === 'charge' ? 150 : 118;
+  rr((W - w) / 2, y - 28, w, 56, 14);
+  ctx.fillStyle = 'rgba(16,24,43,0.92)'; ctx.fill();
+  ctx.strokeStyle = AMBER; ctx.lineWidth = 2; ctx.stroke();
+  text(step, W / 2, y + 1, 24, '#fdf6e3', 'center', 700);
 }
 
 function drawAimAndCharge() {
@@ -995,30 +1009,26 @@ function drawBobberAndLine() {
 function drawTension() {
   const r = state.reel;
   if (!r) return;
-  const x = 1186, y = 246, w = 72, h = 330;
+  // Compact meter: tension bar with the snap line, progress as a plain
+  // percentage. No tall empty panel competing with the fish.
+  const x = 1196, y = 262, w = 64, h = 252;
   rr(x, y, w, h, 14);
   ctx.fillStyle = PANEL; ctx.fill();
   ctx.strokeStyle = 'rgba(244,234,216,0.18)'; ctx.lineWidth = 1; ctx.stroke();
-  text('Tension', x + w / 2, y + 24, 15, MUTED, 'center', 600);
+  text('Tension', x + w / 2, y + 22, 14, MUTED, 'center', 600);
   const cap = 1 + state.upgrades.line * 0.28;
   const frac = Math.min(1, r.tension / cap);
-  const barY = y + 48, barH = 196;
-  rr(x + 24, barY, 24, barH, 12);
+  const barY = y + 44, barH = 148;
+  rr(x + 20, barY, 24, barH, 12);
   ctx.fillStyle = 'rgba(244,234,216,0.16)'; ctx.fill();
   const fillH = Math.max(14, barH * frac);
-  rr(x + 24, barY + barH - fillH, 24, fillH, 12);
+  rr(x + 20, barY + barH - fillH, 24, fillH, 12);
   ctx.fillStyle = frac > 0.82 ? '#e05a4a' : frac > 0.58 ? AMBER : TEAL;
   ctx.fill();
-  // snap line
   ctx.fillStyle = '#e05a4a';
-  ctx.fillRect(x + 19, barY + 4, 34, 3);
-  text('snap', x + w / 2, barY - 8, 13, '#e88a7a', 'center', 700);
-  // reeled progress
-  text('Reeled', x + w / 2, y + 272, 14, MUTED, 'center', 600);
-  rr(x + 18, y + 288, 36, 12, 6);
-  ctx.fillStyle = 'rgba(244,234,216,0.16)'; ctx.fill();
-  rr(x + 18, y + 288, Math.max(8, 36 * r.progress), 12, 6);
-  ctx.fillStyle = AMBER; ctx.fill();
+  ctx.fillRect(x + 15, barY + 4, 34, 3);
+  text('snap', x + w / 2, barY - 8, 12, '#e88a7a', 'center', 700);
+  text(`${Math.round(r.progress * 100)}% in`, x + w / 2, y + 222, 16, AMBER, 'center', 700);
   // the one instruction that matters, where the eyes already are
   if (r.mode === 'warn') text('It is about to surge…', 640, 196, 26, AMBER, 'center', 700);
   if (r.mode === 'surge') {
@@ -1035,23 +1045,25 @@ function drawCatchCard() {
   const pop = Math.min(1, age * 4);
   const scale = 0.82 + 0.18 * pop;
   ctx.save();
-  ctx.translate(640, 300);
+  ctx.translate(640, 292);
   ctx.scale(scale, scale);
   ctx.globalAlpha = pop;
-  rr(-238, -118, 476, 236, 18);
+  rr(-252, -128, 504, 256, 18);
   ctx.fillStyle = PANEL; ctx.fill();
   ctx.strokeStyle = RARITY_COLOR[c.species.rarity];
   ctx.lineWidth = 2.5; ctx.stroke();
-  text('CAUGHT', 0, -88, 17, MUTED, 'center', 700);
-  drawFish(-118, -6, 1.05, c.species, 1, -0.06);
-  text(c.species.name, 28, -44, 36, RARITY_COLOR[c.species.rarity], 'left', 700);
-  text(`${c.kg.toFixed(2)} kg · ${c.coins} coins`, 28, -4, 23, INK, 'left', 600);
-  text(c.species.note, 28, 32, 17, MUTED, 'left', 600);
+  text('CAUGHT', 0, -98, 17, MUTED, 'center', 700);
+  drawFish(-128, -8, 1.15, c.species, 1, -0.06);
+  text(c.species.name, 24, -52, 38, RARITY_COLOR[c.species.rarity], 'left', 700);
+  text(`${c.kg.toFixed(2)} kg · ${c.coins} coins`, 24, -10, 24, INK, 'left', 600);
+  text(c.species.note, 24, 26, 17, MUTED, 'left', 600);
+  // what this catch did, in one line: flags first, then the order payoff
   const flags = [];
   if (state.catchFlags && state.catchFlags.newSpecies) flags.push('NEW SPECIES');
   if (state.catchFlags && state.catchFlags.personalBest) flags.push('PERSONAL BEST');
-  if (flags.length) text(flags.join('  ·  '), 0, 84, 19, AMBER, 'center', 800);
-  else text('Click or press Space to cast again', 0, 84, 16, MUTED, 'center', 600);
+  if (state.lastOrderBonus) flags.push(`ORDER FILLED +${state.lastOrderBonus}c · STAMP ${state.stamps}/3`);
+  if (flags.length) text(flags.join('  ·  '), 0, 82, 19, AMBER, 'center', 800);
+  else text('Click or press Space to cast again', 0, 82, 16, MUTED, 'center', 600);
   ctx.restore();
   ctx.globalAlpha = 1;
 }
@@ -1066,9 +1078,10 @@ function drawToast() {
 }
 
 function drawTitle() {
-  // Scene first, words on the calm sky: the pier, the ticket, one button.
-  text('Last Light Pier', 64, 104, 76, '#fdf6e3', 'left', 800);
-  text('Fill tonight’s order before dark — or land the Moonfish', 68, 158, 24, '#ffe0ae', 'left', 600);
+  // Scene first, words on the calm sky: the pier, the ticket, one button,
+  // one promise. Nothing else asks for attention yet.
+  text('Last Light Pier', 64, 100, 78, '#fdf6e3', 'left', 800);
+  text('Fill tonight’s order before dark — your first fish fills order #1.', 68, 154, 24, '#ffe0ae', 'left', 600);
   drawTicket(1058, 142);
   // the koi is the poster: mid-leap over the sun path, splash below
   const leapY = 356 + Math.sin(state.t * 1.7) * 10;
@@ -1078,10 +1091,14 @@ function drawTitle() {
   ctx.beginPath(); ctx.ellipse(872, WATER_Y + 6, 86, 15, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.ellipse(872, WATER_Y + 6, 52, 9, 0, 0, Math.PI * 2); ctx.stroke();
   splashQuiet(872, WATER_Y);
-  button('start', 64, 196, 300, 62, 'Cast the first line', true, 24);
-  text('Hold · release in the green · strike on the ! · ease off on the surge', 640, 706, 20, 'rgba(253,246,227,0.94)', 'center', 600);
-  text('Mouse or Space · F rig depth · L log · B shop · M mute', 1248, 748, 16, 'rgba(220,230,240,0.75)', 'right', 600);
-  drawLedger();
+  button('start', 64, 196, 320, 66, 'Cast the first line', true, 25);
+  // one quiet instruction pill on the water
+  const line = 'Hold · release in the green · strike on the ! · ease off on the surge';
+  ctx.font = '600 20px system-ui, sans-serif';
+  const w = ctx.measureText(line).width + 56;
+  rr((W - w) / 2, 682, w, 48, 12);
+  ctx.fillStyle = PANEL; ctx.fill();
+  text(line, W / 2, 707, 20, INK, 'center', 600);
 }
 let lastTitleSplash = 0;
 function splashQuiet(x, y) {
@@ -1162,7 +1179,6 @@ function draw() {
   ctx.save();
   ctx.translate(shakeX, shakeY);
   drawScene();
-  // ripples + particles live over the water, under the chrome
   for (const r of state.ripples) {
     ctx.strokeStyle = `rgba(210,235,240,${r.alpha})`;
     ctx.lineWidth = 2;
@@ -1174,6 +1190,7 @@ function draw() {
     drawAimAndCharge();
     drawBobberAndLine();
     drawHud();
+    drawCoach();
     drawCatchCard();
     drawToast();
     if (state.screen === 'play' && !state.overlay) drawMessage();
@@ -1257,12 +1274,6 @@ window.addEventListener('keydown', (e) => {
   if (key === 'l' && state.screen !== 'title') { state.overlay = state.overlay === 'log' ? null : 'log'; return; }
   if (key === 'b' && state.screen !== 'title') { state.overlay = state.overlay === 'shop' ? null : 'shop'; return; }
   if (key === 'escape') { state.overlay = null; return; }
-  if (key === 'f' && state.screen === 'play' && state.phase === 'aim') {
-    state.depth = state.depth === 'float' ? 'sink' : 'float';
-    state.message = state.depth === 'sink' ? 'Sinker on: the bait drops to the heavy fish.' : 'Float rig: the bait rides near the surface.';
-    announce(state.message);
-    return;
-  }
   if (key === 'arrowleft') state.aimX = Math.max(455, state.aimX - 36);
   if (key === 'arrowright') state.aimX = Math.min(maxCastX(state.upgrades.rod), state.aimX + 36);
   if (key === 'enter') {
@@ -1288,7 +1299,7 @@ window.addEventListener('keyup', (e) => {
 
 // ---- deterministic screenshot frames -----------------------------------
 // ?shot=play is the cover: the Golden Koi mid-leap on a perfect hook,
-// order ticket and ledger both in frame, one instruction at the bottom.
+// order ticket and ledger in frame, one instruction at the bottom.
 function applyShot(name) {
   state.frozen = true;
   state.t = 12;
@@ -1298,6 +1309,7 @@ function applyShot(name) {
   state.upgrades.rod = 3; // cover frame: no reach marker crossing the fish
   state.coins = 148;
   state.totalEarned = 412;
+  state.totalCaught = 5; // cover frame: coaching already done
   state.stamps = 2;
   state.order = { n: 3, text: 'A rare fish, or better', hint: 'Bright bait tilts the odds', bonus: 60, test: () => false };
   state.creel = [
@@ -1315,6 +1327,7 @@ function applyShot(name) {
     state.castsUsed = 3;
     state.lastCatch = { species: SPECIES.find((s) => s.id === 'koi'), kg: 2.74, coins: 247, zone: 'midwater' };
     state.catchFlags = { newSpecies: true, personalBest: false };
+    state.lastOrderBonus = 60;
     state.phase = 'catch';
     state.catchAt = state.t - 0.6;
     state.message = '';

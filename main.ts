@@ -1,11 +1,11 @@
 // Last Light Pier — entry program for the make.fun best-fishing-game
 // bounty (Node 22+, standard library only).
 //
-// The game itself is the static site in game/ (index.html plus one ES
-// module, no build step, no network). This program hands the entry in
-// exactly the way the grader runs it: copy game/ and screenshots/ to the
-// output directory, then write dossier.json with the vendored make.fun
-// library so the judge reads the same summary the scorer will.
+// The game is the static site in game/ (index.html plus one ES module,
+// no build step, no network). This program hands the entry in exactly
+// the way the grader runs it: copy game/ and screenshots/ to the output
+// directory, then write dossier.json with the vendored make.fun library
+// so the judge reads the same summary the scorer will.
 //
 // Local rehearsal, outside the grader container:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
